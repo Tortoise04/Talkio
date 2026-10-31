@@ -1,0 +1,30 @@
+# 依赖
+node_modules/
+
+# 密钥 / 运行时配置（含真实 API Key、token、主人 QQ 号）
+.env
+config.json
+config.json.bak*
+
+# 备份文件
+*.bak
+
+# 运行时数据（人设、记忆、表情、语音、收件箱）
+data/
+
+# 协议端 NapCat（含 QQ 登录态）
+napcat/
+
+# 临时文件（日志、截图、浏览器 profile、备份）
+.tmp/
+*.log
+
+# 私人开发日志 / 记忆
+.workbuddy/
+
+# 内部工作文档（含 QQ 号、群号、本地路径、私人飞书链接）
+docs/
+
+# Windows 启动器脚本（含机器相关路径、引用 napcat）
+*.bat
+*.vbs

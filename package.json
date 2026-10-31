@@ -1,0 +1,36 @@
+{
+  "name": "dyu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A QQ alt account that chats like a person, not a bot.",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "start": "node scripts/supervisor.mjs",
+    "dev": "node --watch src/index.ts",
+    "setup:napcat": "node scripts/setup-napcat.mjs",
+    "mock": "node scripts/mock-onebot.mjs",
+    "check": "tsc --noEmit",
+    "status": "node scripts/status.mjs",
+    "stickers": "node scripts/get-stickers.mjs",
+    "stickers:label": "node scripts/label-stickers.mjs",
+    "bot": "node src/index.ts",
+    "stop": "node scripts/stop.mjs",
+    "autostart": "node scripts/install-autostart.mjs",
+    "autostart:remove": "node scripts/install-autostart.mjs --remove",
+    "autostart:status": "node scripts/install-autostart.mjs --status",
+    "doctor": "node scripts/doctor.mjs",
+    "voice:check": "node scripts/voice-check.mjs"
+  },
+  "dependencies": {
+    "sharp": "^0.35.5",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3"
+  }
+}
