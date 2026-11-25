@@ -8,6 +8,11 @@ config.json.bak*
 
 # 备份文件
 *.bak
+*.bak_mem
+*.bak-*
+
+# 会话导出（含私人对话）
+old-sessions/
 
 # 运行时数据（人设、记忆、表情、语音、收件箱）
 data/
@@ -23,8 +28,14 @@ napcat/
 .workbuddy/
 
 # 内部工作文档（含 QQ 号、群号、本地路径、私人飞书链接）
-docs/
+# 只挡私密件；docs/ 下的手册与架构说明是要展示的，照常入库
+docs/项目现状.md
+docs/对照大肥鱼.md
+docs/*.jpg
 
 # Windows 启动器脚本（含机器相关路径、引用 napcat）
 *.bat
 *.vbs
+
+# Windows 机器相关脚本（杀进程/自启等）
+*.ps1

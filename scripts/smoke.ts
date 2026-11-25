@@ -8,7 +8,8 @@ import { isCommand, runCommand, type CommandResult } from '../src/agent/commands
 import { Reminders } from '../src/agent/reminders.ts';
 import { Proactive, inQuietHours } from '../src/agent/proactive.ts';
 import { listStickers, availableTags } from '../src/agent/stickers.ts';
-import { Store } from '../src/store/store.ts';
+import { Store, type Chat } from '../src/store/store.ts';
+import { buildMessages, buildSummaryPrompt } from '../src/agent/prompt.ts';
 import { cleanForSpeech, isVoiceRequest, recordSegment, toneFor, voiceGate, voiceStatus, VOICE_PRESETS } from '../src/agent/voice.ts';
 
 /** 指令偶尔返回 {text, voice}，取文字那部分 */
@@ -154,6 +155,114 @@ ok('record 是 file URI', recordSegment('D:\\a\\b.mp3').data.file === 'file:///D
 const vs = runCommand({ ...ctx, text: '/语音' });
 ok('/语音 报状态', asText(vs).includes('语音'), asText(vs).split('\n').slice(0, 2).join(' '));
 ok('语音状态可读', typeof voiceStatus(vcfg).note === 'string', voiceStatus(vcfg).note);
+
+console.log('\n[8] 只有主人能触发的动作（存表情 / 定闹钟）');
+const smChat: Chat = {
+  key: 'g_1',
+  kind: 'group',
+  id: '1',
+  name: '测试群',
+  facts: [],
+  messages: [],
+  turns: 0,
+  lastActive: 0,
+  lastSpoke: 0,
+};
+const mkPrompt = (ownerHere: boolean) =>
+  buildMessages({
+    persona: '测试人设',
+    chat: smChat,
+    history: [],
+    selfName: '大肥鱼',
+    now,
+    isNight: false,
+    isOwner: ownerHere,
+    ownerHere,
+    trigger: {
+      name: ownerHere ? '主人' : '路人',
+      userId: ownerHere ? 123456789 : 999,
+      text: '把这个表情包存了',
+      atMe: true,
+      mentionedName: false,
+      answeredMe: false,
+      burst: 1,
+      groupName: '测试群',
+    },
+    images: { dataUrls: [], count: 1, stickers: 1 },
+  })[0]!.content as string;
+
+const sysOwner = mkPrompt(true);
+const sysOther = mkPrompt(false);
+ok('主人在场：prompt 里教它 [存表情]', sysOwner.includes('[存表情]'));
+ok('主人在场：prompt 里教它 [提醒:', sysOwner.includes('[提醒:'));
+ok('别人在场：prompt 里没有 [存表情]', !sysOther.includes('[存表情]'));
+ok('别人在场：prompt 里没有 [提醒:', !sysOther.includes('[提醒:'));
+ok('别人在场：照常能发 [表情]', sysOther.includes('[表情:'), '表情包功能不受影响');
+
+console.log('\n[9] 关系记忆 / 承诺记忆');
+{
+  const memKey = 'test:mem';
+  const c = store.get(memKey, 'group', '9', '自检群');
+  c.messages.length = 0;
+  c.relations = [];
+  c.commitments = [];
+  const push = (name: string, userId: number | undefined, text: string, role: 'me' | 'them') =>
+    store.record(memKey, { role, name, text, ts: Date.now(), userId });
+  for (let i = 0; i < 6; i++) push('张三', 1001, `第${i}句`, 'them');
+  for (let i = 0; i < 2; i++) push('李四', 1002, `第${i}句`, 'them');
+  push('我', undefined, '嗯', 'me');
+
+  const sp = store.speakers(memKey, 5);
+  ok('speakers 只留高频的人', sp.length === 1 && sp[0]!.userId === 1001, JSON.stringify(sp));
+  ok('speakers 统计条数正确', sp[0]!.count === 6);
+
+  store.upsertRelation(memKey, { userId: 1001, name: '张三', alias: '三哥', note: '一起抽卡' });
+  store.upsertRelation(memKey, { userId: 1001, name: '张三', note: '一起抽卡，爱熬夜' });
+  const rel = c.relations!;
+  ok('同一个人只留一条关系', rel.length === 1, `${rel.length} 条`);
+  ok('没传 alias 时保留旧称呼', rel[0]!.alias === '三哥');
+  ok('note 被更新', rel[0]!.note === '一起抽卡，爱熬夜');
+
+  store.addCommitment(memKey, '帮他看简历');
+  store.addCommitment(memKey, '帮他看简历');
+  store.addCommitment(memKey, '周一把图发他');
+  ok('承诺去重', c.commitments!.length === 2);
+
+  const sys = buildMessages({
+    persona: '测试人设',
+    chat: c,
+    history: [],
+    selfName: '大肥鱼',
+    now,
+    isNight: false,
+    trigger: {
+      name: '张三',
+      userId: 1001,
+      text: '在吗',
+      atMe: true,
+      mentionedName: false,
+      answeredMe: false,
+      burst: 1,
+      groupName: '自检群',
+    },
+    images: { dataUrls: [], count: 0, stickers: 0 },
+  })[0]!.content as string;
+  ok('prompt 注入熟悉的人', sys.includes('【你熟悉的这些人】') && sys.includes('三哥'));
+  ok('prompt 注入答应过的事', sys.includes('【你自己答应过、还没确认做到的事】') && sys.includes('周一把图发他'));
+
+  const sum = buildSummaryPrompt([], [], sp, rel, c.commitments!.map((x) => x.text));
+  const sumText = sum.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
+  ok('摘要要求三个字段', sumText.includes('"relations"') && sumText.includes('"commitments"') && sumText.includes('"facts"'));
+  ok('摘要里带常说话的人名单', sumText.includes('常说话的人') && sumText.includes('1001'));
+
+  // 上限测试放最后，别影响上面的注入断言
+  for (let i = 0; i < 20; i++) store.upsertRelation(memKey, { userId: 5000 + i, name: `人${i}`, note: 'x' });
+  ok('关系最多留 15 个', c.relations!.length === 15, `${c.relations!.length} 个`);
+  for (let i = 0; i < 15; i++) store.addCommitment(memKey, `第${i}件事`);
+  ok('承诺最多留 10 条', c.commitments!.length === 10, `${c.commitments!.length} 条`);
+
+  store.chats.delete(memKey);
+}
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败\n`);
 process.exit(fail ? 1 : 0);

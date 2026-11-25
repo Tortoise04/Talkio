@@ -86,8 +86,20 @@ export function runCommand(ctx: CommandCtx): string | CommandResult {
     case '记忆': {
       const chat = ctx.store.chats.get(ctx.key);
       const facts = chat?.facts ?? [];
-      if (!facts.length) return '这段对话里我还没记住什么';
-      return ['我记得的：', ...facts.map((f, i) => `${i + 1}. ${f}`)].join('\n');
+      const rels = chat?.relations ?? [];
+      const cmts = chat?.commitments ?? [];
+      if (!facts.length && !rels.length && !cmts.length) return '这段对话里我还没记住什么';
+      const out: string[] = [];
+      if (facts.length) out.push('【记得的事】', ...facts.map((f, i) => `${i + 1}. ${f}`));
+      if (rels.length) {
+        out.push('', '【熟悉的人】');
+        out.push(...rels.map((r) => `· ${r.name}(${r.userId})${r.alias ? ` 叫「${r.alias}」` : ''}${r.note ? `：${r.note}` : ''}`));
+      }
+      if (cmts.length) {
+        out.push('', '【答应过的事】');
+        out.push(...cmts.map((c) => `· ${c.text}`));
+      }
+      return out.join('\n');
     }
 
     case '忘':

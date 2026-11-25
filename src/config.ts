@@ -11,6 +11,8 @@ export type Config = {
     temperature: number;
     topP: number;
     maxTokens: number;
+    /** 编故事那一轮的输出预算：故事要 150～400 字，还要算上思考 token */
+    storyMaxTokens: number;
     /** 额外透传给接口的字段，例如 {"enable_thinking": false} */
     extraBody: Record<string, unknown>;
     /** 看图用的模型。留空 = 不开视觉，图片只当作"没加载出来" */
@@ -202,10 +204,31 @@ export type Config = {
     memory: {
       /** 带去模型的最近消息条数 */
       window: number;
-      /** 每多少轮触发一次长期记忆压缩 */
+      /** 每多少轮触发一次长期记忆压缩（旧口径，保留兼容） */
       summarizeEvery: number;
       /** 单聊最多保留多少条原始记录（JSONL 只追加，这个只影响读取） */
       maxStoredMessages: number;
+      /** 一个人最多记多少条事实 */
+      personFactsMax: number;
+      /** 多少天没互动就清掉这个人的记忆 */
+      retentionDays: number;
+      /** 同一个人攒够几次互动，就为他跑一次摘要 */
+      interactionRounds: number;
+    };
+    /**
+     * 「根据群里谁最近的发言编故事」。
+     * 被 @ 之后说一句「根据薄荷最近 20 条写个社死篇」就触发，回复发在同一处。
+     * 故事本身不写进记忆（不占 400 条缓冲、不进归档）。
+     */
+    story: {
+      /** 关掉就不记归档、也不认编故事的请求（回到今天以前的行为） */
+      enabled: boolean;
+      /** 没说条数时默认取多少条素材 */
+      defaultCount: number;
+      /** 一次最多取多少条，防止把上下文撑爆 */
+      maxCount: number;
+      /** 归档保留几天（只影响清理，不影响读取） */
+      archiveDays: number;
     };
   };
 };
@@ -217,7 +240,11 @@ const DEFAULTS: Config = {
     model: 'deepseek-chat',
     temperature: 1.05,
     topP: 0.95,
-    maxTokens: 260,
+    // 这是「思考 + 正文」共用的预算：推理模型的思考 token 也算在里面，
+    // 留给 260 会经常被思考吃光、正文为空。700 是"够思考 + 短回复"的余量。
+    maxTokens: 700,
+    // 编故事单独给大一点的预算：故事正文 150～400 字，700 会连思考带正文一起被截断
+    storyMaxTokens: 1600,
     extraBody: {},
     vision: { baseUrl: '', apiKey: '', model: '' },
   },
@@ -347,6 +374,15 @@ const DEFAULTS: Config = {
       window: 30,
       summarizeEvery: 10,
       maxStoredMessages: 400,
+      personFactsMax: 40,
+      retentionDays: 30,
+      interactionRounds: 4,
+    },
+    story: {
+      enabled: true,
+      defaultCount: 20,
+      maxCount: 50,
+      archiveDays: 7,
     },
   },
 };

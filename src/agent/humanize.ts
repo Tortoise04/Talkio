@@ -58,9 +58,9 @@ export function cleanText(input: string, cfg: Config): string {
   return s.trim();
 }
 
-/** 把一段话切成"气泡"，模拟人分几条发 */
-export function splitBubbles(text: string, cfg: Config): string[] {
-  const max = cfg.behavior.humanize.maxBubbles;
+/** 把一段话切成"气泡"，模拟人分几条发。maxBubbles 传了就临时放宽/收紧，不改配置 */
+export function splitBubbles(text: string, cfg: Config, maxBubbles?: number): string[] {
+  const max = Math.max(1, Math.floor(maxBubbles ?? cfg.behavior.humanize.maxBubbles));
   const soft = cfg.behavior.style.softBubbleChars;
 
   let pieces = text

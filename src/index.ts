@@ -14,9 +14,26 @@ const cfg = loadConfig();
 ensurePersona();
 
 const store = new Store(cfg.behavior.memory.maxStoredMessages);
+// 长期不互动的人：记忆整份清掉（lastSpokeAt 和 lastUpdated 都过期才算）
+try {
+  const gone = store.prunePeople(cfg.behavior.memory.retentionDays ?? 30);
+  if (gone.length) log.ok(`清理了 ${gone.length} 个长期没互动的人的记忆：${gone.join(', ')}`);
+} catch {
+  /* 清理失败不影响启动 */
+}
 const health = new Health();
 const activity: ActivityEvent[] = [];
 const groupNames = new Map<string, string>();
+
+/** 所有"发生过什么"都从这里进内存缓冲，控制台的动态页读它 */
+function recordActivity(ev: ActivityEvent): void {
+  activity.push(ev);
+  // 群里每分钟几十条「收/跳过」，缓冲太小的话几十秒就被冲掉一片，
+  // "我：xxx"这种稀疏事件根本留不住。留 2000 条 ≈ 小半小时。
+  if (activity.length > 2000) activity.splice(0, activity.length - 2000);
+  if (ev.type === 'outgoing') health.markOutbound(ev.ts);
+  else if (ev.type === 'error') health.error(ev.message);
+}
 
 let selfId = 0;
 let selfName = '';
@@ -74,12 +91,7 @@ const runner = new Runner({
   selfName,
   groupNames,
   reminders,
-  onActivity: (ev) => {
-    activity.push(ev);
-    if (activity.length > 300) activity.splice(0, activity.length - 300);
-    if (ev.type === 'outgoing') health.markOutbound(ev.ts);
-    else if (ev.type === 'error') health.error(ev.message);
-  },
+  onActivity: recordActivity,
 });
 
 async function refreshGroups(): Promise<void> {
@@ -135,6 +147,7 @@ if (cfg.console.enabled) {
     store,
     client,
     activity,
+    emitActivity: recordActivity,
     health,
     supervised: process.env.DYU_SUPERVISED === '1',
     getSelf: () => ({ selfId, selfName, online: client.online && qqOnline }),

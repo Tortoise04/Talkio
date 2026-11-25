@@ -4,9 +4,12 @@ import { log } from '../log.ts';
 import { ROOT, type Config } from '../config.ts';
 import type { LlmMessage } from './prompt.ts';
 
-export type LlmResult = { text: string; ms: number; usage?: Record<string, number> };
+export type LlmResult = { text: string; ms: number; usage?: Record<string, number>; /** 正文被 finish_reason=length 截断（可能非空） */ truncated?: boolean };
 
-export class LlmError extends Error {}
+export class LlmError extends Error {
+  /** 正文被 max_tokens 截断（思考把预算吃光了）——这种要加预算重试，原样重试没用 */
+  truncated = false;
+}
 
 type Endpoint = { baseUrl: string; apiKey: string; model: string };
 
@@ -66,8 +69,23 @@ async function postChat(
     // reasoning_content 是模型的内部思考过程，绝不当作回复发出去——
     // 之前 content 为空就 fallback 到 reasoning_content，导致过整段英文推理泄漏到群里
     let text = stripThink(choice?.message?.content ?? '');
-    if (!text) throw new LlmError('模型返回空内容（仅有思考过程，无正文）');
-    return { text, ms: Date.now() - started, usage: json.usage };
+    // finish_reason=length：正文可能为空，也可能是半截话。半截话不能当成功——
+    // 调用方（retryOnTruncate）要能看见这个标记，才能加预算重试而不是原样发出去。
+    const truncated = choice?.finish_reason === 'length';
+    if (!text) {
+      // deepseek-flash 这类推理模型的思考 token 也算进 max_tokens：
+      // 上下文一长思考就写到 200~300 token，260 的预算被吃光，正文就是空的。
+      // finish_reason=length 说明是"预算不够"而不是"模型不想说话"，得加预算重试。
+      if (truncated) {
+        const err = new LlmError(
+          `思考把 max_tokens 吃光了（${json.usage?.completion_tokens ?? '?'} token 全是思考）`,
+        );
+        err.truncated = true;
+        throw err;
+      }
+      throw new LlmError('模型返回空内容（仅有思考过程，无正文）');
+    }
+    return { text, ms: Date.now() - started, usage: json.usage, truncated };
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw new LlmError('请求超时（60s）');
     throw err;
@@ -80,16 +98,41 @@ async function postChat(
 export async function chat(
   cfg: Config,
   messages: LlmMessage[],
-  opts: { temperature?: number; maxTokens?: number } = {},
+  opts: { temperature?: number; maxTokens?: number; retryOnTruncate?: boolean } = {},
 ): Promise<LlmResult> {
   const ep = endpointOf(cfg, false);
+  const base = opts.maxTokens ?? cfg.llm.maxTokens;
+  // 和下面失败重试用同一套翻倍公式；上限 2000 是为了让故事的 1600 预算也能真正翻上去
+  const bigger = Math.min(Math.max(base * 2, base + 400), 2000);
+  let res: LlmResult;
   try {
-    return await postChat(cfg, ep, messages, opts);
+    res = await postChat(cfg, ep, messages, opts);
   } catch (err) {
-    log.warn(`模型调用失败，重试一次：${(err as Error).message}`);
+    // 预算被思考吃光 → 原样重试必然再失败一次，直接把预算翻倍
+    const trunc = err instanceof LlmError && err.truncated;
+    log.warn(
+      trunc
+        ? `模型调用失败，重试一次（预算 ${base} → ${bigger}）：${(err as Error).message}`
+        : `模型调用失败，重试一次：${(err as Error).message}`,
+    );
     await new Promise((r) => setTimeout(r, 1200));
-    return await postChat(cfg, ep, messages, opts);
+    return await postChat(cfg, ep, messages, trunc ? { ...opts, maxTokens: bigger } : opts);
   }
+  // 正文非空但被截断（半截话）：只在调用方明确要求时重试；分类/记忆等小预算调用保持原样
+  if (res.truncated && opts.retryOnTruncate) {
+    log.warn(
+      `模型输出被截断（正文 ${res.text.length} 字，finish_reason=length），加预算重试（${base} → ${bigger}）`,
+    );
+    await new Promise((r) => setTimeout(r, 1200));
+    try {
+      return await postChat(cfg, ep, messages, { ...opts, maxTokens: bigger });
+    } catch (err) {
+      // 加大预算仍失败：宁可发已经拿到的半截，也别让这一轮彻底哑火
+      log.warn(`截断重试失败，改用原输出：${(err as Error).message}`);
+      return res;
+    }
+  }
+  return res;
 }
 
 /**

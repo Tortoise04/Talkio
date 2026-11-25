@@ -18,6 +18,8 @@ export type Incoming = {
   hasSticker?: boolean;
   /** 这条消息是引用回复时，被引用那条的消息 id（存图时取被引用那张，而不是会话最新图） */
   replyToMessageId?: number;
+  /** 这条消息里 @ 的其他人（不含自己、不含 @全体成员）：编故事时"根据 @谁 写"就认这个 */
+  atTargets?: number[];
 };
 
 export type Decision = { reply: boolean; reason: string; score: number };

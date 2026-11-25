@@ -81,7 +81,7 @@ ${Object.entries(EMOTIONS).map(([k, v]) => `- ${k}：${v}`).join('\n')}
 /** 第二轮用：先把图上的字抄下来，靠配文判断情绪 */
 const TEXT_PROMPT = `你在给 QQ 表情包分类。这张图里的二次元人物表情不太明显，线索多半在文字上。
 
-第一步：把图上出现的所有文字原样抄下来（看不清就说"看不清"，一个字都没有就写"无"）。
+第一步：把图上出现的所有文字抄下来（看不清就说"看不清"，一个字都没有就写"无"；超过 20 个字只抄前 20 个字，别把整段清单搬进来）。
 第二步：这个人物在做什么动作。
 第三步：结合配文和动作，判断这张图适合在什么情绪下发。
 
@@ -135,7 +135,8 @@ async function label(file, prompt = PROMPT) {
         body: JSON.stringify({
           model: MODEL,
           temperature: 0.1,
-          max_tokens: 200,
+          // TEXT_PROMPT 要抄配文，200 会被截断成没闭合的 JSON（实测 deepseek二创-328 就死在这）
+          max_tokens: 400,
           messages: [
             {
               role: 'user',
@@ -168,7 +169,15 @@ function parse(text) {
     .trim();
   const m = raw.match(/\{[\s\S]*\}/);
   if (!m) throw new Error(`看不懂模型输出：${raw.slice(0, 80)}`);
-  const obj = JSON.parse(m[0]);
+  // 模型偶尔把多行配文原样塞进字符串（裸换行/制表符），JSON 规范要求转义 —— 先照原样试，失败再把控制字符压成空格
+  let json = m[0];
+  let obj;
+  try {
+    obj = JSON.parse(json);
+  } catch {
+    json = json.replace(/[\u0000-\u001f]+/g, ' ');
+    obj = JSON.parse(json);
+  }
   const allowed = Object.keys(EMOTIONS);
   const emotions = [...new Set((obj.emotions ?? []).map((e) => String(e).trim()))]
     .filter((e) => allowed.includes(e))

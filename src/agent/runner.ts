@@ -6,10 +6,18 @@ import type { OneBotClient } from '../onebot/client.ts';
 import { type Chat, type StoredMessage, Store } from '../store/store.ts';
 import { readPersona } from '../store/persona.ts';
 import { Gate, type Incoming } from './decide.ts';
-import { buildMessages, buildSummaryPrompt, type LlmMessage } from './prompt.ts';
+import { buildMessages, buildPersonSummaryPrompt, type LlmMessage } from './prompt.ts';
 import { chat as llmChat, visionChat, loadImage, extractJson, stripThink, LlmError, type ImageLoad } from './llm.ts';
 import { availableTags, pickSticker, saveSticker, stickerSegment, type Sticker } from './stickers.ts';
 import { getPending, rememberImage } from '../store/pending.ts';
+import {
+  append as archiveAppend,
+  names as archiveNames,
+  prune as archivePrune,
+  query as archiveQuery,
+  type ArchiveLine,
+} from '../store/archive.ts';
+import { describeRequest, formatMaterial, parseStoryRequest, STYLE_LABEL, styleHint } from './story.ts';
 import * as H from './humanize.ts';
 import { log } from '../log.ts';
 import type { MessageEvent } from '../onebot/types.ts';
@@ -32,10 +40,20 @@ export function ownerIds(raw: string): string[] {
 export type ActivityEvent =
   | { type: 'incoming'; key: string; name: string; text: string; ts: number; kind: 'private' | 'group' }
   | { type: 'outgoing'; key: string; text: string; ts: number; kind: 'private' | 'group' }
-  | { type: 'skip'; key: string; reason: string }
+  | { type: 'skip'; key: string; reason: string; ts?: number }
   | { type: 'error'; key: string; message: string };
 
 type Burst = { queue: Incoming[]; timer: NodeJS.Timeout | null };
+
+/** 这一轮编故事用的素材（已经格式化好，直接进提示词） */
+type StoryPlan = {
+  material: string;
+  count: number;
+  targetName?: string;
+  askedCount: number;
+  hint: string;
+  styleLabel?: string;
+};
 
 export type RunnerOptions = {
   cfg: Config;
@@ -62,6 +80,8 @@ const REMINDER_TOKEN = new RegExp(
 );
 /** [语音]：模型说"这句我想念出来" */
 const VOICE_TOKEN = new RegExp(`${OPEN}\\s*语音\\s*${CLOSE}`, 'g');
+/** 编故事时最多分几条发：故事是成段的，别按聊天短句的上限（3 条）砍掉后半截 */
+const STORY_MAX_BUBBLES = 6;
 
 /** 把漏网的内部标记全部清掉：模型写错的括号、没处理到的情况都在这里兜底 */
 export function stripInternalTokens(text: string): string {
@@ -90,6 +110,8 @@ export class Runner {
   #inflight = 0;
   #maxInflight = 2;
   #summarizing = new Set<string>();
+  /** 每个会话里，每个人攒了几次互动（够数就为他跑一次摘要） */
+  #personPending = new Map<string, Map<number, number>>();
   #proactive: Proactive;
   #startedAt = Date.now();
   #pokeTimes: number[] = [];
@@ -102,6 +124,11 @@ export class Runner {
     this.#selfId = o.selfId;
     this.#selfName = o.selfName;
     this.#proactive = new Proactive(o.cfg);
+    // 归档只留最近几天：启动清一次就够，写的时候不再检查
+    if (this.#cfg.behavior.story.enabled) {
+      const removed = archivePrune(this.#cfg.behavior.story.archiveDays);
+      if (removed) log.info(`清掉 ${removed} 个过期聊天归档`);
+    }
   }
 
   /** 登录完成后同步真实 QQ 号与昵称 */
@@ -165,6 +192,14 @@ export class Runner {
     const hasStickerImage = imageSources(ev).some((i) => i.isSticker);
     const displayText = text || (hasStickerImage ? '[表情包]' : '[图片]');
 
+    // 这条消息 @ 了谁（不含自己、不含 @全体成员）：编故事时「根据 @谁 写」认的就是他
+    const atTargets = Array.isArray(ev.message)
+      ? ev.message
+          .filter((s) => s.type === 'at')
+          .map((s) => Number((s.data as { qq?: string | number } | undefined)?.qq))
+          .filter((n) => Number.isFinite(n) && n > 0 && n !== selfId)
+      : [];
+
     const msg: Incoming = {
       key,
       messageId: Number(ev.message_id),
@@ -178,6 +213,7 @@ export class Runner {
       images: imageSources(ev),
       hasSticker: imageSources(ev).some((i) => i.subType === 1),
       replyToMessageId: replyId ? Number(replyId) : undefined,
+      atTargets: atTargets.length ? atTargets : undefined,
     };
 
     // 先落盘，控制台能实时看到
@@ -189,8 +225,16 @@ export class Runner {
       userId: msg.userId,
     });
 
+    // 再写一份只增不删的归档：内存里只留最近 400 条，编故事要翻更早的只能靠它
+    if (this.#cfg.behavior.story.enabled && displayText) {
+      archiveAppend(key, { ts: msg.ts, userId: msg.userId, name: senderName, text: displayText });
+    }
+
     log.chat(`${chat.kind === 'group' ? `[${chatName}] ` : ''}${senderName}`, displayText);
     this.#emit({ type: 'incoming', key, name: senderName, text: displayText, ts: msg.ts, kind });
+
+    // 按人记：他露面了、攒够几次就为他跑一次摘要（只记他跟鱼之间的事）
+    this.#noteInteraction(key, msg.userId, senderName);
 
     const burst = this.#bursts.get(key) ?? { queue: [], timer: null };
     burst.queue.push(msg);
@@ -292,6 +336,10 @@ export class Runner {
       const b = batch[i]!;
       if (b.atMe || b.answeredMe) { atMeMsg = b; break; }
     }
+    // 这一批里有没有主人说话：存表情、定闹钟这类"能改东西"的动作只认它
+    const ownerHere = batch.some((b) => this.isOwnerUser(b.userId));
+    // 合批可能混了好几句，@ 过的人都收进来（编故事时优先用最后一个 @）
+    const atTargets = [...new Set(batch.flatMap((b) => b.atTargets ?? []))];
 
     const merged: Incoming = {
       ...last,
@@ -301,6 +349,7 @@ export class Runner {
       answeredMe: batch.some((b) => b.answeredMe),
       images: batch.flatMap((b) => b.images),
       hasSticker: batch.some((b) => b.hasSticker),
+      atTargets: atTargets.length ? atTargets : undefined,
     };
 
     const isNight = H.nowIsNight(this.#cfg);
@@ -332,6 +381,7 @@ export class Runner {
       await this.#reply(key, chat, merged, batch.length, isNight, {
         structuredText,
         replyToMessageId: atMeMsg?.messageId,
+        ownerHere,
       });
     } finally {
       this.#release();
@@ -344,12 +394,19 @@ export class Runner {
     msg: Incoming,
     burstCount: number,
     isNight: boolean,
-    ctx?: { structuredText?: string; replyToMessageId?: number },
+    ctx?: { structuredText?: string; replyToMessageId?: number; ownerHere?: boolean },
   ): Promise<void> {
     const window = this.#cfg.behavior.memory.window;
+    // 存表情/闹钟这类会改东西的动作只认主人。合批窗口里主人在说话就算数（哪怕最后一句是别人说的）
+    const ownerHere = ctx?.ownerHere ?? this.isOwnerUser(msg.userId);
     const recent = this.#o.store.recent(key, window + burstCount);
     // batch 已经落进 store，最后 burstCount 条就是这次要回的，正文放到 tail 里给模型
     const history = recent.slice(0, Math.max(0, recent.length - burstCount));
+
+    // 「根据 @薄荷 最近 20 条写个社死篇」这类请求：素材现在去归档里取，
+    // 故事本身不写进记忆（下面 #send 会带 remember:false）
+    const storyPlan = this.#storyPlan(key, msg);
+    const isStory = Boolean(storyPlan);
 
     const images = await this.#imagesForReply(msg);
     const caption = images.dataUrls.length ? await this.#describeImages(images.dataUrls) : null;
@@ -373,6 +430,21 @@ export class Runner {
         now: new Date(),
         isNight,
         isOwner: this.isOwnerUser(msg.userId),
+        ownerHere,
+        personFacts: msg.userId
+          ? {
+              name: msg.name,
+              uin: msg.userId,
+              facts: this.#o.store
+                .personFactCards(msg.userId, this.#cfg.behavior.memory.personFactsMax ?? 12)
+                .filter((f) => f.kind !== 'background')
+                .map((f) => (f.source ? `据${f.source}说：${f.text}` : f.text)),
+              background: this.#o.store
+                .personFactCards(msg.userId, this.#cfg.behavior.memory.personFactsMax ?? 12)
+                .filter((f) => f.kind === 'background')
+                .map((f) => f.text),
+            }
+          : undefined,
         trigger: {
           name: msg.name,
           userId: msg.userId,
@@ -389,6 +461,7 @@ export class Runner {
         justSavedTag: this.#recentSaved(key)?.tags.find((t) => t !== '主人给的') ?? null,
         voiceAllowed: voice.allow,
         voiceMust: Boolean(voice.must),
+        story: storyPlan ?? undefined,
       });
 
     const withCaption = { dataUrls: [] as string[], count: images.count, caption };
@@ -396,15 +469,22 @@ export class Runner {
     let messages = build(caption ? withCaption : images);
 
     // 有图且配了视觉模型 → 走多模态；看图失败就当"没加载出来"，绝不拿文本模型瞎编图里有什么
+    // 编故事那一轮单独给大预算；正文被截断（半截话）时让 chat() 自己加预算重试一次
+    const replyOpts = {
+      maxTokens: isStory ? this.#cfg.llm.storyMaxTokens : undefined,
+      retryOnTruncate: true,
+    };
     const run = async (msgs: LlmMessage[]): Promise<string> => {
       // 有文字描述就直接走文本模型；只有没法描述（或没配视觉模型）时才把图塞进去
-      if (caption || !images.dataUrls.length) return (await llmChat(this.#cfg, msgs)).text;
+      if (caption || !images.dataUrls.length) return (await llmChat(this.#cfg, msgs, replyOpts)).text;
       try {
-        return (await visionChat(this.#cfg, msgs)).text;
+        const res = await visionChat(this.#cfg, msgs);
+        if (res.truncated) log.warn(`看图回复被截断（${res.text.length} 字），照原样发`);
+        return res.text;
       } catch (err) {
         log.warn(`看图失败，当看不见处理：${(err as Error).message}`);
         messages = build({ dataUrls: [], count: images.count });
-        return (await llmChat(this.#cfg, messages)).text;
+        return (await llmChat(this.#cfg, messages, replyOpts)).text;
       }
     };
 
@@ -427,27 +507,38 @@ export class Runner {
     }
 
     // 模型自己定的闹钟：[提醒:2026-10-27 08:00|吃药]
+    // 只有主人能定：别人让"提醒我"不算，标记摘掉，免得漏出去一串方括号
     if (text.includes('[提醒:')) {
-      REMINDER_TOKEN.lastIndex = 0;
-      let hit: RegExpExecArray | null;
-      while ((hit = REMINDER_TOKEN.exec(text))) {
-        const when = hit[1]!.trim();
-        const what = hit[2]!.trim();
-        const parsed = parseWhen(when, new Date());
-        if (!parsed || parsed.at <= Date.now() + 15_000) {
-          log.warn(`闹钟时间没看懂或已经过去：${when}`);
-          continue;
+      if (!ownerHere) {
+        text = text.replace(REMINDER_TOKEN, '').trim();
+        log.warn('不是主人要定闹钟，[提醒] 已忽略');
+      } else {
+        REMINDER_TOKEN.lastIndex = 0;
+        let hit: RegExpExecArray | null;
+        while ((hit = REMINDER_TOKEN.exec(text))) {
+          const when = hit[1]!.trim();
+          const what = hit[2]!.trim();
+          const parsed = parseWhen(when, new Date());
+          if (!parsed || parsed.at <= Date.now() + 15_000) {
+            log.warn(`闹钟时间没看懂或已经过去：${when}`);
+            continue;
+          }
+          this.#o.reminders.add({ key, kind: chat.kind, chatId: chat.id, text: what, at: parsed.at });
+          log.ok(`定了闹钟：${humanWhen(parsed.at)} ${what}`);
         }
-        this.#o.reminders.add({ key, kind: chat.kind, chatId: chat.id, text: what, at: parsed.at });
-        log.ok(`定了闹钟：${humanWhen(parsed.at)} ${what}`);
+        text = text.replace(REMINDER_TOKEN, '').trim();
       }
-      text = text.replace(REMINDER_TOKEN, '').trim();
     }
 
-    // 主人让它把刚发的图存成表情 —— 真存，不能只是嘴上答应
+    // 主人让它把刚发的图存成表情 —— 真存，不能只是嘴上答应。
+    // 只有主人能触发：群里别人喊"存这个"一律不存，标记也一起摘掉，别把方括号漏到消息里
     let didSave = false;
-    if (SAVE_STICKER_TOKEN.test(text)) {
-      SAVE_STICKER_TOKEN.lastIndex = 0;
+    const wantsSave = SAVE_STICKER_TOKEN.test(text);
+    SAVE_STICKER_TOKEN.lastIndex = 0;
+    if (wantsSave && !ownerHere) {
+      text = text.replace(SAVE_STICKER_TOKEN, '').trim();
+      log.warn('不是主人要存表情，[存表情] 已忽略');
+    } else if (wantsSave) {
       const hit = SAVE_STICKER_TOKEN.exec(text);
       const tag = hit?.[1]?.trim() || undefined;
       text = text.replace(SAVE_STICKER_TOKEN, '').trim();
@@ -491,8 +582,8 @@ export class Runner {
       }
     }
 
-    // 兜底：它嘴上说"存好了"却没加标记，那就替它真存一次，别让它撒谎
-    if (!didSave && /存(起来|好|下|住)|保存/.test(text)) {
+    // 兜底：它嘴上说"存好了"却没加标记，那就替它真存一次，别让它撒谎（同样只认主人）
+    if (!didSave && ownerHere && /存(起来|好|下|住)|保存/.test(text)) {
       const pending = getPending(key);
       if (pending) {
         const saved = saveSticker(this.#cfg, pending.path, undefined);
@@ -513,12 +604,12 @@ export class Runner {
       text = text.replace(STICKER_TOKEN, '').trim();
     }
 
-    let bubbles = this.#prepare(text, chat);
+    let bubbles = this.#prepare(text, chat, isStory);
 
     // 模型想用语音说这句：[语音] 只作用于第一条气泡。
     // 不在允许的时候它要是还敢写，就当没看见。
     let wantVoice = false;
-    if (VOICE_TOKEN.test(text)) {
+    if (!isStory && VOICE_TOKEN.test(text)) {
       VOICE_TOKEN.lastIndex = 0;
       if (voice.allow) wantVoice = true;
       else log.think('不是发语音的时候，[语音] 当没写');
@@ -543,15 +634,18 @@ export class Runner {
 
     // 主人说"发/发那个/看看"且这个会话刚存过 → 直接发刚存的那张，不靠模型输出 [表情]
     const recentSaved = this.#recentSaved(key);
-    const wantRecent = Boolean(recentSaved) && /发|那个|刚才|看看/.test(msg.text) && msg.text.length < 12;
+    const wantRecent =
+      !isStory && Boolean(recentSaved) && /发|那个|刚才|看看/.test(msg.text) && msg.text.length < 12;
 
     const wantsSticker =
       wantRecent ||
-      (this.#cfg.behavior.stickers.enabled &&
+      (!isStory &&
+        this.#cfg.behavior.stickers.enabled &&
         (stickerTag !== null || (bubbles.length > 0 && this.#stickerAllowed(chat))));
 
     // 对方扔表情包过来，她也想扔回去
     const backSticker =
+      !isStory &&
       msg.hasSticker &&
       this.#cfg.behavior.stickers.enabled &&
       bubbles.length <= 2 &&
@@ -568,9 +662,9 @@ export class Runner {
 
     if (!bubbles.length && !sticker) return;
 
-    // 防复读：和最近几条太像就重来一次
+    // 防复读：和最近几条太像就重来一次（故事不参与，它本来就是成段的新内容）
     const recentMine = chat.messages.filter((m) => m.role === 'me').slice(-8).map((m) => m.text);
-    if (H.tooSimilar(text, recentMine)) {
+    if (!isStory && H.tooSimilar(text, recentMine)) {
       log.think('和之前说过的太像，重新生成');
       try {
         const again = await run([
@@ -591,7 +685,9 @@ export class Runner {
     if (chat.kind === 'group' && (msg.atMe || msg.answeredMe) && Math.random() < 0.6) {
       replyTo = ctx?.replyToMessageId ?? msg.messageId;
     }
-    await this.#send(chat, key, bubbles, isNight, sticker, replyTo, voiceText, voice.situation);
+    await this.#send(chat, key, bubbles, isNight, sticker, replyTo, voiceText, voice.situation, {
+      remember: !isStory,
+    });
   }
 
   /** 表情包别刷屏：同一个会话至少隔几条文字才允许再发 */
@@ -624,12 +720,15 @@ export class Runner {
           { role: 'system', content: '你看这张表情包，从这些情绪里选最合适的一个，只回这个词：开心、馋、累、委屈、无语、生气、怕、期待、惊讶。都不像就回"其他"。' },
           { role: 'user', content: [{ type: 'text', text: '这张表情包是什么情绪' }, { type: 'image_url', image_url: { url: loaded.dataUrl } }] },
         ],
-        { temperature: 0.2, maxTokens: 10 },
+        // 10 太紧：模型只要先吐一点思考或引号就把额度吃光，回来是空串（18:31~18:33 三次存图全空）
+        { temperature: 0.2, maxTokens: 20 },
       );
-      const t = stripThink(res.text).trim();
+      // 顺手把模型爱带的句号/引号剥掉，否则"开心。"对不上那 9 个词
+      const t = stripThink(res.text).trim().replace(/[。！!，,、"「」\s]/g, '');
       const valid = ['开心', '馋', '累', '委屈', '无语', '生气', '怕', '期待', '惊讶'];
       return valid.includes(t) ? t : null;
-    } catch {
+    } catch (err) {
+      log.warn(`视觉打标失败：${(err as Error).message}`);
       return null;
     }
   }
@@ -757,7 +856,63 @@ export class Runner {
     return t;
   }
 
-  #prepare(rawText: string, chat: Chat): string[] {
+  /**
+   * 这一轮是不是「编故事」：是就把素材从归档里捞好，不是返回 null。
+   * 群里只认"被 @"的时候（私聊不设门槛）——没人叫它，它不该自己凑上来编。
+   */
+  #storyPlan(key: string, msg: Incoming): StoryPlan | null {
+    const s = this.#cfg.behavior.story;
+    if (!s || !s.enabled) return null;
+    if (msg.key.startsWith('g:') && !msg.atMe) return null;
+
+    const known = archiveNames(key, { days: 3 });
+    const req = parseStoryRequest({
+      text: msg.text,
+      atTargets: msg.atTargets,
+      known,
+      selfNames: [this.#selfName, ...(this.#cfg.behavior.names ?? [])],
+      defaultCount: s.defaultCount,
+    });
+    if (!req) return null;
+
+    const askedCount = Math.max(1, Math.min(s.maxCount || 50, req.want));
+    let lines: ArchiveLine[] = archiveQuery(key, {
+      userId: req.targetU,
+      sinceTs: req.sinceTs,
+      limit: askedCount,
+    });
+    // 点名的人这些天没说过话：退回全群素材，别空手（提示词里会说"只凑到这么多，别硬凑"）
+    if (!lines.length && req.targetU) {
+      lines = archiveQuery(key, { sinceTs: req.sinceTs, limit: askedCount });
+    }
+    if (req.quote) {
+      const q = req.quote;
+      lines = lines.filter((l) => l.t.includes(q)).slice(-1);
+    }
+
+    let targetName = req.targetName;
+    if (req.targetU && !targetName) {
+      for (const [n, u] of known) {
+        if (u === req.targetU) {
+          targetName = n;
+          break;
+        }
+      }
+      if (!targetName && lines.length) targetName = lines[lines.length - 1]!.n || undefined;
+    }
+
+    log.think(`编故事：${describeRequest(req)} · 归档取到 ${lines.length} 条`);
+    return {
+      material: formatMaterial(lines),
+      count: lines.length,
+      targetName: req.targetU ? targetName : undefined,
+      askedCount,
+      hint: styleHint(req.style),
+      styleLabel: req.style ? STYLE_LABEL[req.style] : undefined,
+    };
+  }
+
+  #prepare(rawText: string, chat: Chat, story = false): string[] {
     const text = stripInternalTokens(rawText);
     const cleaned = H.cleanText(this.#stripSpeaker(text), this.#cfg);
     const banned = H.hitBanned(cleaned, this.#cfg.behavior.style.bannedPhrases);
@@ -767,6 +922,13 @@ export class Runner {
       body = cleaned.replaceAll(banned, '').trim();
     }
     if (!body) return [];
+    // 故事是成段的：切成几段发就完事，别 casualize 成聊天口吻、也别 thinkSplit 把长句劈两半
+    if (story) {
+      return H.splitBubbles(body, this.#cfg, STORY_MAX_BUBBLES)
+        .map((b) => b.trim())
+        .filter(Boolean)
+        .slice(0, STORY_MAX_BUBBLES);
+    }
     const bubbles = H.splitBubbles(body, this.#cfg)
       .map((b) => H.casualize(b))
       .filter((b) => b.length > 0);
@@ -786,7 +948,10 @@ export class Runner {
     replyTo?: number,
     voiceText?: string | null,
     voiceSituation?: VoiceSituation | null,
+    opts?: { remember?: boolean },
   ): Promise<void> {
+    // 编故事那一轮：消息照发，但不进记忆（不占 400 条缓冲、不算 turns、以后也不会被当成"我说过的话"）
+    const remember = opts?.remember !== false;
     await H.sleep(H.readDelay(this.#cfg));
 
     // 合成比打字慢，跟打字延迟并行跑：那边在"打字"，这边正好在"录语音"
@@ -826,12 +991,14 @@ export class Runner {
         }
         const shown = asVoice ? `[语音] ${bubble}` : bubble;
         log.sent(shown);
-        // 记原文：下次拼 prompt 时它就是"我说过的一句话"，媒介不用记
-        this.#o.store.record(key, { role: 'me', name: this.#selfName, text: bubble, ts: Date.now() });
+        // 记原文：下次拼 prompt 时它就是"我说过的一句话"，媒介不用记。故事轮不记
+        if (remember) {
+          this.#o.store.record(key, { role: 'me', name: this.#selfName, text: bubble, ts: Date.now() });
+        }
         this.#emit({ type: 'outgoing', key, text: shown, ts: Date.now(), kind: chat.kind === 'group' ? 'group' : 'private' });
         this.#gate.noteSend(key);
         chat.lastSpoke = Date.now();
-        chat.turns++;
+        if (remember) chat.turns++;
       } catch (err) {
         log.error(`发送失败：${(err as Error).message}`);
         this.#emit({ type: 'error', key, message: `发送失败：${(err as Error).message}` });
@@ -853,7 +1020,9 @@ export class Runner {
           this.#sentIds.set(key, set);
         }
         log.sent(`[表情包] ${sticker.file}`);
-        this.#o.store.record(key, { role: 'me', name: this.#selfName, text: '[表情包]', ts: Date.now() });
+        if (remember) {
+          this.#o.store.record(key, { role: 'me', name: this.#selfName, text: '[表情包]', ts: Date.now() });
+        }
         this.#emit({ type: 'outgoing', key, text: '[表情包]', ts: Date.now(), kind: chat.kind === 'group' ? 'group' : 'private' });
         chat.lastSpoke = Date.now();
       } catch (err) {
@@ -862,14 +1031,34 @@ export class Runner {
       }
     }
 
-    if (
-      chat.turns > 0 &&
-      chat.turns % this.#cfg.behavior.memory.summarizeEvery === 0 &&
-      !this.#summarizing.has(key)
-    ) {
-      this.#summarizing.add(key);
-      this.#summarize(key).finally(() => this.#summarizing.delete(key));
+  }
+
+  /** 这个人刚才说话了：更新露面时间，攒够次数就为他跑一次摘要 */
+  #noteInteraction(key: string, userId: number, name: string): void {
+    const uin = Number(userId);
+    if (!Number.isFinite(uin) || uin <= 0 || uin === this.#selfId) return;
+    this.#o.store.touchPerson(uin, name);
+    const m = this.#personPending.get(key) ?? new Map<number, number>();
+    m.set(uin, (m.get(uin) ?? 0) + 1);
+    this.#personPending.set(key, m);
+    const rounds = this.#cfg.behavior.memory.interactionRounds ?? 4;
+    if (m.get(uin)! < rounds) return;
+    // 没跟他说过话就不总结：他单方面刷屏不算互动
+    if (!this.#hadInteractionWith(key, uin)) return;
+    const tag = `${key}#${uin}`;
+    if (this.#summarizing.has(tag)) return;
+    m.set(uin, 0);
+    this.#summarizing.add(tag);
+    this.#summarizePerson(key, uin, name).finally(() => this.#summarizing.delete(tag));
+  }
+
+  #lastSpeaker(key: string): number {
+    const chat = this.#o.store.chats.get(key);
+    for (let i = chat?.messages.length ?? 0; i > 0; i--) {
+      const m = chat!.messages[i - 1];
+      if (m.role === 'them' && m.userId) return m.userId;
     }
+    return 0;
   }
 
   // ─────────────────── 闹钟 / 主动搭话 / 戳回去 ───────────────────
@@ -987,25 +1176,99 @@ export class Runner {
   }
 
   // ─────────────────────────── 长期记忆 ───────────────────────────
+  // 按人记：只喂「他跟鱼」的这一段，写完只落他那一份；跟这个人无关的话不进材料。
 
-  async #summarize(key: string): Promise<void> {
+  /** 事实里提到第三个人：给他也记一条带来源的（只镜像一层，不再往外转述） */
+  #mirrorMentions(key: string, subjectUin: number, subjectName: string, facts: string[], max: number): void {
     const chat = this.#o.store.chats.get(key);
-    if (!chat) return;
-    const slice = chat.messages.slice(-40);
-    if (slice.length < 8) return;
+    if (!chat || !facts.length) return;
+    const people = new Map<string, number>();
+    for (const r of chat.relations ?? []) {
+      if (r.userId && r.name) people.set(r.name, r.userId);
+    }
+    for (const m of chat.messages.slice(-120)) {
+      if (m.role === 'them' && m.userId && m.name) people.set(m.name, m.userId);
+    }
+    for (const text of facts) {
+      for (const [name, u] of people) {
+        if (u === subjectUin || u === this.#selfId) continue;
+        if (!name || name.length < 2 || !text.includes(name)) continue;
+        const mirror = text;
+        this.#o.store.addPersonFacts(u, name, [{ text: mirror, ts: Date.now(), kind: 'interaction', source: subjectName }], max);
+        break; // 一条事实只镜像给第一个被提到的人
+      }
+    }
+  }
+
+  /** 最近有没有「他说话、鱼接话」的来回：他一句话之后三条以内鱼开口，才算互动过 */
+  #hadInteractionWith(key: string, uin: number): boolean {
+    const chat = this.#o.store.chats.get(key);
+    if (!chat) return false;
+    const msgs = chat.messages.slice(-40);
+    for (let i = 0; i < msgs.length; i++) {
+      if (msgs[i].role !== 'them' || msgs[i].userId !== uin) continue;
+      for (let j = i + 1; j <= Math.min(i + 3, msgs.length - 1); j++) {
+        if (msgs[j].role === 'me') return true;
+      }
+    }
+    return false;
+  }
+
+  async #summarizePerson(key: string, uin: number, name: string): Promise<void> {
+    const chat = this.#o.store.chats.get(key);
+    if (!chat || !uin) return;
+    // 带上第三个人的话当上下文：不然他把话接给谁看不出来（酒鬼「接着喝」是接屿鸢的，不是接鱼）
+    const tail = chat.messages.slice(-60);
+    if (!tail.some((m) => m.role === 'me')) return; // 鱼没开口，不算互动
+    const hers = tail.filter((m) => m.role === 'them' && m.userId === uin);
+    if (hers.length < 2) return; // 只说了一两句，不值得单独总结
+    const displayName = name || hers[hers.length - 1].name || String(uin);
+    const max = this.#cfg.behavior.memory.personFactsMax ?? 12;
     try {
       const res = await llmChat(
         this.#cfg,
-        buildSummaryPrompt(slice, chat.facts),
-        { temperature: 0.2, maxTokens: 300 },
+        buildPersonSummaryPrompt(
+          { uin, name: displayName },
+          tail.map((m) => ({ who: m.role === 'me' ? ('我' as const) : m.userId === uin ? ('他' as const) : ('别人' as const), text: m.text, name: m.name })),
+          this.#o.store.personFacts(uin, max),
+          this.#selfId,
+        ),
+        { temperature: 0.2, maxTokens: 1200 },
       );
-      const parsed = extractJson<{ facts?: string[] }>(res.text);
-      const facts = (parsed?.facts ?? []).filter((f) => typeof f === 'string' && f.trim()).slice(0, 8);
-      if (!facts.length) return;
-      const merged = [...new Set([...chat.facts, ...facts.map((f) => f.trim())])].slice(-40);
-      chat.facts = merged;
+      const parsed = extractJson<{
+        facts?: string[];
+        alias?: string;
+        note?: string;
+        commitments?: string[];
+      }>(res.text);
+      if (!parsed) return;
+
+      const facts = (parsed.facts ?? [])
+        .filter((f): f is string => typeof f === 'string')
+        .map((f) => f.trim())
+        .filter((f) => f.length >= 2 && f.length <= 60)
+        .slice(0, 5);
+      const alias = (parsed.alias ?? '').trim();
+      const note = (parsed.note ?? '').trim();
+      const cmts = (parsed.commitments ?? [])
+        .filter((t): t is string => typeof t === 'string')
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2 && t.length <= 60)
+        .slice(0, 2);
+
+      const added = this.#o.store.addPersonFacts(uin, displayName, facts, max);
+      // 事实里若提到第三个人，给他也记一条带来源的（只镜像一层，避免转述套转述）
+      this.#mirrorMentions(key, uin, displayName, facts, max);
+      if (alias || note) {
+        this.#o.store.upsertRelation(key, { userId: uin, name: displayName, alias, note });
+      }
+      for (const t of cmts) this.#o.store.addCommitment(key, t);
+      // 关系/承诺挂在会话上，元数据变了要存
       this.#o.store.scheduleSave(key, 200);
-      log.ok(`记忆更新（${chat.name}）：${facts.length} 条`);
+
+      if (added || alias || note || cmts.length) {
+        log.ok(`记忆更新（${displayName}）：新增事实 ${added} 条${cmts.length ? ` / 承诺 ${cmts.length}` : ''}`);
+      }
     } catch {
       /* 记忆失败不影响聊天 */
     }
@@ -1034,6 +1297,9 @@ export class Runner {
   }
 
   #emit(ev: ActivityEvent): void {
+    // 跳过事件原先没带时间，控制台只能拿"渲染那一刻"顶上，
+    // 结果一屏跳过的时分秒全一样，看着像记录坏了
+    if (!('ts' in ev) || !ev.ts) (ev as { ts?: number }).ts = Date.now();
     this.#o.onActivity?.(ev);
   }
 }

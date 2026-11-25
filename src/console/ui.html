@@ -539,10 +539,12 @@ dialog[open]{display:flex;flex-direction:column;animation:pop .18s var(--ease)}
 
 .switch{position:relative;width:38px;height:22px;flex:none;display:block}
 .switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
-.switch .track{position:absolute;inset:0;border-radius:99px;background:var(--surface-4);border:1px solid var(--line-2);transition:.18s}
+/* track/knob 只是画出来的皮，必须让点击穿到下面那个透明 input，
+   否则点在开关上没反应（只有点左边的文字标签才切） */
+.switch .track{position:absolute;inset:0;border-radius:99px;background:var(--surface-4);border:1px solid var(--line-2);transition:.18s;pointer-events:none}
 .switch .knob{
   position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:9px;
-  background:var(--ink-3);transition:.18s var(--ease);
+  background:var(--ink-3);transition:.18s var(--ease);pointer-events:none;
 }
 .switch input:checked + .track{background:var(--accent-bg);border-color:var(--accent-line)}
 .switch input:checked + .track .knob{transform:translateX(16px);background:var(--accent)}
@@ -1054,6 +1056,7 @@ const app = {
   filter: pref.filter,
   tab: pref.tab,
   feedFilter: 'all',
+  feedScope: false,
   loaded: false,
   unreachable: false
 };
@@ -1425,22 +1428,28 @@ function renderInspector() {
   // 动态
   const pFeed = document.querySelector('[data-panel="feed"]');
   const typeMap = { incoming: '收', outgoing: '发', skip: '跳过', error: '出错' };
-  const filtered = app.activity.filter((a) => app.feedFilter === 'all' || a.type === app.feedFilter);
+  const onlyChat = !!app.feedScope && !!chat;
+  const filtered = app.activity.filter((a) =>
+    (app.feedFilter === 'all' || a.type === app.feedFilter) && (!onlyChat || a.key === chat.key));
+  const FEED_MAX = 60;
   pFeed.innerHTML = `
-    <div class="panel-title">动态<span class="line"></span><span style="font-family:var(--mono);text-transform:none;letter-spacing:0;font-size:10.5px">最近 40 条</span></div>
+    <div class="panel-title">动态<span class="line"></span><span style="font-family:var(--mono);text-transform:none;letter-spacing:0;font-size:10.5px">最近 ${FEED_MAX} 条</span></div>
     <div class="feed-filter" id="feedFilter">
       ${['all', 'incoming', 'outgoing', 'skip', 'error'].map((f) =>
         `<button class="chip" data-f="${f}" aria-selected="${app.feedFilter === f}">${f === 'all' ? '全部' : typeMap[f]}</button>`).join('')}
+      <button class="chip" data-scope="1" aria-selected="${onlyChat}" title="只显示当前选中会话的收发">只看本会话</button>
     </div>
     ${filtered.length
-      ? `<div class="feed">${filtered.slice().reverse().slice(0, 40).map((a) => {
+      ? `<div class="feed">${filtered.slice().reverse().slice(0, FEED_MAX).map((a) => {
           const txt = a.type === 'incoming' ? `${a.name}：${a.text}`
             : a.type === 'outgoing' ? `我：${a.text}`
             : a.type === 'skip' ? `跳过 · ${a.reason}`
             : a.message;
           return `<div class="feed-item" data-t="${a.type}"><span class="bar"></span><time>${hhmm(a.ts || Date.now())}</time><div class="txt">${esc(txt)}</div></div>`;
         }).join('')}</div>`
-      : `<p class="hint">${app.feedFilter === 'all' ? '还没有动态。' : '这个分类下暂时没有记录。'}</p>`}`;
+      : `<p class="hint">${app.feedFilter === 'all'
+          ? (onlyChat ? '这个会话最近没有记录。' : '还没有动态。')
+          : '这个分类下暂时没有记录。'}</p>`}`;
 
   // 日志
   const pLog = document.querySelector('[data-panel="logs"]');
@@ -1661,6 +1670,11 @@ document.querySelector('.insp-head').addEventListener('click', (e) => {
   if (b) setTab(b.dataset.tab);
 });
 document.querySelector('[data-panel="feed"]').addEventListener('click', (e) => {
+  if (e.target.closest('[data-scope]')) {
+    app.feedScope = !app.feedScope;
+    renderInspector();
+    return;
+  }
   const b = e.target.closest('[data-f]');
   if (!b) return;
   app.feedFilter = b.dataset.f;

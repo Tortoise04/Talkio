@@ -1,369 +1,159 @@
+<div align="center">
+
 # Dyu
 
-一个住在你自己 QQ 小号里的 AI。
+**把 AI 人格养进一个真实 QQ 小号 —— 单仓一体化的对话工程实践**
 
-它不是"机器人账号"——它用 NapCat 把真实 QQ 客户端挂起来，通过 OneBot v11 收发消息，然后像人一样回你：先愣一下、再打字、一句话拆成两三条发、偶尔只回个表情、凌晨会变懒。
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![Node](https://img.shields.io/badge/node-%E2%89%A522.6-339933.svg)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6.svg)
+![Runtime deps](https://img.shields.io/badge/runtime%20deps-2-success.svg)
+![Vibe coding](https://img.shields.io/badge/vibe%20coded-with%20AI-ff69b4.svg)
 
-```
-   你的小号 (真实 QQ)
-        │  QQNT + NapCat 注入
-        ▼
-   OneBot v11 (正向 WS :3001)
-        │
-        ▼
-   ┌──────────────────────────┐
-   │  Dyu                     │
-   │  decide  → 该不该回      │
-   │  prompt  → 人设+记忆+情境 │
-   │  llm     → OpenAI 兼容    │
-   │  humanize→ 断句/延迟/错字 │
-   └──────────────────────────┘
-        │
-        ├─→ QQ 发出去（真实消息）
-        └─→ 控制台 http://127.0.0.1:8788
-```
+[中文](README.md) · [English](README.en.md) · [架构说明](docs/架构说明.md) · [使用手册](docs/使用手册.md)
 
-## 跑起来
+</div>
 
-**1. 装协议端**
+一个 Node 单进程程序：一侧用 OneBot v11 接真实 QQ 消息（NapCat 注入本机 QQNT），一侧调任意 OpenAI 兼容模型生成回复，中间由 900ms 合批窗口把「要不要回 / 说什么 / 怎么发」串起来；另开一个 HTTP 控制台读写同一份状态。前后端同仓，前端不经过构建。
 
-```bash
-node scripts/setup-napcat.mjs        # 下载 NapCat 到 ./napcat
-node scripts/enable-ws.mjs           # 把 3001 端口的正向 WS 写进配置
-```
+- **运行时代码**：6 521 行 TypeScript（`src/`）+ 一个 124 KB 的单文件前端（`src/console/ui.html`）
+- **运行时依赖**：2 个（`ws`、`sharp`）
+- **控制台接口**：11 个（含 token 鉴权、配置热更白名单）
+- **离线可测**：不连 QQ 也能跑通整条对话链（`scripts/mock-onebot.mjs`）
 
-双击 `login-qq.bat`（就是 `napcat\launcher.bat` 加了几句提示），会弹出一个控制台：
+## 界面
 
-- 先把这台电脑上开着的 QQ 关掉，否则 QQ 只会把旧窗口叫出来
-- 扫码或用密码登录你的**小号**（想直接指定号：`launcher.bat 123456789`）
-- 登录后如果 `napcat/config` 里才出现 `onebot11_<小号>.json`，再跑一次 `node scripts/enable-ws.mjs`，然后重启 NapCat
+![控制台](docs/screenshots/console.png)
 
-> QQ 现在是 `9.9.36-53644`，这个版本在 NapCat 4.18.41 的支持表里，不用降级。
-> 也可以不进 WebUI，全程命令行；WebUI（<http://127.0.0.1:6099>）只是给需要点界面的时候用。
+左：会话列表；中：聊天记录（可直接以这个号的身份手动发一句）；右：状态、「我记得」、刚发生的判断过程（为什么回、为什么没回）。
 
-**2. 填模型**
+![表情库](docs/screenshots/stickers.jpg)
 
-编辑 `.env`（第一次启动会自动从 `.env.example` 生成）：
+340 张表情按情绪标签索引，标签由视觉模型逐张看图产出，不是从文件名拆的。
 
-```ini
-LLM_BASE_URL=https://api.deepseek.com/v1
-LLM_API_KEY=sk-xxxx
-LLM_MODEL=deepseek-chat
-```
+## 解决的问题
 
-任何 OpenAI 兼容接口都行：DeepSeek、硅基流动、智谱、通义、Moonshot、本地 Ollama（`http://127.0.0.1:11434/v1`，key 留空）。
+这些都是真跑出来的事故，改法留在代码里，规则固化成 [架构说明 §10 不变量](docs/架构说明.md#10-不变量改代码时别破坏)。
 
-**3. 开跑**
-
-```bash
-start.bat          # 或者 npm start —— 会套一层守护进程
-```
-
-看到 `✓ 登录账号：xxx（你的QQ号）` 就成了。控制台：<http://127.0.0.1:8788>
-
-**4. 让它一直活着（可选，建议）**
-
-```bash
-node scripts/install-autostart.mjs --with-qq   # 装开机自启（不需要管理员）
-node scripts/install-autostart.mjs --status    # 看看装没装
-node scripts/install-autostart.mjs --remove    # 卸掉
-```
-
-装完之后，登录 Windows 就会静默把 QQ/NapCat 和小号都拉起来，不弹窗口。
-
-## 守护进程
-
-`start.bat` 起的是 `scripts/supervisor.mjs`，它会：
-
-- 小号崩了 → 1.5 秒后拉起来，连崩会退避到最多 30 秒一次
-- 控制台点「重启」→ 小号退出（退出码 75），守护进程 1 秒内换一个新进程
-- 正常退出（退出码 0，比如你 Ctrl+C）→ 它跟着一起停，不跟你对着干
-- 重启次数、上次退出码写在 `.tmp/supervisor.json`，控制台状态条上直接能看到
-
-```bash
-npm run stop       # 或者双击 stop.bat：连守护进程带小号一起停
-```
-
-## 掉线会主动告诉你
-
-小号被踢下线 / 登录过期时，它会做三件事：
-
-1. 写日志（红色错误行）
-2. 在控制台状态条上挂一条红色告警
-3. 弹一个 Windows 气泡通知让你去看
-
-重新上线时会再弹一次，并尽量给主人（`behavior.owner`）发一句"我回来啦"。
-
-> 掉线本身不会自动恢复 —— QQ 的登录态要你去 NapCat WebUI 扫码。Dyu 不用重启，它会自己连回来。
-
-## 换机器 / 重启之后先体检
-
-```cmd
-npm run doctor      # = node scripts/doctor.mjs，只读，不改任何东西
-```
-
-把「现在到底缺什么」一次列清：Node 版本、依赖能不能加载、key 在不在、NapCat 的 WS 配置对不对、3001/8788 在不在听、人设和记忆有没有跟过来、表情包多少张、Ollama + bge-m3 通不通、自启装没装、磁盘还剩多少。
-带 ✗ 的是必须解决的，⚠ 是可选；有 ✗ 时退出码 1，方便脚本判断。搬家时拷完文件先跑一遍，就知道漏了什么。
-
-## 控制台
-
-默认只听 `127.0.0.1`，也就是只有这台机器能开。想让局域网里另一台电脑用浏览器看（比如笔记本看台式机的状态），改 `config.json`：
-
-```json
-"console": { "enabled": true, "port": 8788, "host": "0.0.0.0", "token": "换成你自己的一串随机" }
-```
-
-然后访问 `http://<这台机器的IP>:8788/?t=<token>`，第一次会把口令种成 cookie 再跳回干净地址。
-**绑了非本机地址却没设 token 时，程序不给绑、退回 127.0.0.1** —— 控制台能发消息、能改人设，不该裸奔在网上。
-
-顶部那一条是运行状况，五秒刷一次：
-
-| 灯 | 意思 |
-| --- | --- |
-| **运行** | 这个进程活了多久 |
-| **协议端** | 到 NapCat 的 WebSocket 通不通 |
-| **QQ** | 账号本身在不在线（掉线会变红） |
-| **最后收消息** | 多久没收到消息了，超过两小时标黄 —— 用来判断"她是不是死了" |
-| **本次收发** | 这次运行收了多少、发了多少 |
-| **守护** | 守护进程 PID 和已经自动重启过几次；没有守护进程时标红 |
-| **!** | 最近 24 小时内的告警（掉线之类） |
-
-左边是所有会话，中间是聊天记录（可以直接以这个号的身份手动发一句），右边是状态、它记住的东西、以及刚发生的判断过程（比如"群里没点到你""深夜不吭声"）。右上角能暂停、能改人设、能调参，状态条右边的「重启」交给守护进程重启。
-
-### 语音面板（右上角「语音」）
-
-调参对话框里只有数字，语音这一摊单独开了一页，改完点保存立即生效，不用重启：
-
-| 区域 | 能干什么 |
-| --- | --- |
-| **状态** | 现在用哪个引擎、今天已发几条（对着 `maxPerDay`）、缓存占多少、火山凭证配没配 |
-| **开关与权限** | 语音总开关、**只对你发**、群里不发、失败不出声；引擎三档：自动 / 只用火山 / 只用 Edge |
-| **你开口，它就出声** | 「我要就发」总开关：说一句「发条语音」直接发，不看时间、不吃配额 |
-| **它自己判断的场合** | 深夜 / 对方难受 / 说晚安三个情境随便勾（可不勾），深夜时段、一天上限、多长就不念 |
-| **语气** | 四档（你让它发 / 深夜 / 对方难受 / 说晚安）各一句话，模型照着它调情绪和语速；`裸音色对比` 一键听出差别；语速、音量滑杆 |
-| **音色** | 72 个火山 2.0 音色，按角色扮演 / 日常女声 / 男声 / 配音分组，可搜索；点卡片选中，点 ▶ 当场念一句试听 |
-| **Edge 兜底音色** | 火山挂了走哪条腿，6 个微软中文音色，也能试听 |
-
-试听是**真合成**（火山那边一条几分钱），但**不写缓存、不计入一天配额、不碰 QQ**——只是把 mp3 丢回浏览器播。选中的音色只影响之后新合成的句子。
-
-## 让它更像人 —— 调参速查
-
-所有旋钮在 `config.json`（第一次启动自动生成，改完重启生效）。
-
-| 你想要 | 改哪里 |
-| --- | --- |
-| 群里更爱说话 | `behavior.group.replyChance` 0.05 → 0.15 |
-| 群里别乱插嘴 | 同上 → 0.02，同时调大 `cooldownSeconds` |
-| 回得更快 | `humanize.readDelay` `[250,1600]` → `[150,700]` |
-| 少拆几条 | `humanize.maxBubbles` 3 → 2 |
-| 多拆几条（更像手机打字） | `maxBubbles` → 4，`betweenBubbles` 调小 |
-| 打字更慢、更像在思考 | `humanize.typingPerChar` `[55,110]` → `[90,160]` |
-| 更常打错字再改 | `humanize.typoChance` 0.03 → 0.08 |
-| 更常只回表情 | `humanize.reactInsteadChance` 0.06 → 0.12 |
-| 私聊几乎必回 | `behavior.private.replyChance` 0.97（已经是） |
-| 只理某些人 | `allow.friends` 改成 `["123456789"]`（空数组 = 谁都不理） |
-| 只理某些群 | `allow.groups` 同上 |
-| 作息 / 深夜变困 | `presence.sleepStart/sleepEnd`、`humanize.nightSlowdown` |
-| 它老说某句话 | `style.bannedPhrases` 里加一条 |
-| 别人叫它别的名字也算叫它 | `behavior.names`（默认 `["阿七"]`，QQ 昵称自动也算） |
-| 别主动来找我 | `behavior.proactive.enabled = false` |
-| 主动得勤一点 / 懒一点 | `behavior.proactive.gapMinutes` `[30,600]`（分钟区间，每次随机） |
-| 群里也主动开口 | `behavior.proactive.groups = true`（默认关，群里主动最招人烦） |
-| 主动前的免打扰时段 | `behavior.proactive.quietStart/quietEnd`（默认 01:00–07:00） |
-| 被戳了不想回戳 | `behavior.poke.enabled = false`；概率 `chance`、每小时上限 `maxPerHour` |
-| 想让它偶尔发语音 | `behavior.voice.situations`（默认深夜/哄人/睡前），`maxPerDay` 12；你自己开口要的不受这条限制 |
-| 换语音音色 | 控制台「语音」页搜一下再点卡片试听；或改 `behavior.voice.volc.voiceType`（2.0 用 `*_uranus_bigtts` / `ICL_uranus_*`、旧版 v1 用 `*_moon_bigtts`） |
-| 嫌听着像 AI | 先换「角色扮演」那几个（傲娇女友、病娇姐姐、清冷高雅），再改「语气」里那三句话，最后才考虑调语速；`裸音色对比` 能直接听出语气起了多大作用 |
-| 群里也发语音 | `behavior.voice.privateOnly = false`（不建议，群里语音最招人烦） |
-| 别人也能收到语音 | `behavior.voice.ownerOnly = false`（默认只对主人发） |
-| 别发语音了 | `behavior.voice.enabled = false` |
-
-## 人设
-
-`data/persona.md`，纯文字，随便写。写得越具体越像人：名字、年龄、在哪个城市、干什么的、说话习惯、口头禅、讨厌什么、几点睡。
-
-文件顶部有一段 `<!-- -->` 注释，那是写作提示，不会进模型。
-
-## 会自己来找你、会记闹钟、会被戳就戳回去
-
-这三件事都不需要你开口：
-
-- **主动搭话**：安静够久（`behavior.proactive.gapMinutes`，默认 30–600 分钟随机）它会自己说一句具体的，比如"刚泡了杯茶，烫"；连着说 `maxUnanswered` 条没人理就停，你一说话计数清零。免打扰时段、群里默认不说话。
-- **记闹钟**：直接跟它说"明天八点叫我吃药"，它会问清时间，到点真的发消息过来。也可以用指令自己建：`/提醒 明天8点 吃药`。数据落 `data/reminders.json`，重启不丢。
-- **被戳一戳**：QQ 里戳它一下，有 `behavior.poke.chance`（默认 0.7）的概率戳回来，每小时最多 `maxPerHour` 次。
-
-## 会说语音
-
-两种时候它会出声，**第一是你让它发**：
-
-| 什么时候 | 你怎么说 | 怎么关 |
+| 现象 | 做法 | 位置 |
 | --- | --- | --- |
-| 你让它发 | 私聊里说「发条语音」「用语音回我」「说给我听」「念给我听」 | 控制台关掉「我要就发」（`voice.onRequest = false`） |
-| 它自己判断 | 深夜 22:30–03:00 / 你说"好累""难受" / 你说"晚安""睡了" | 从 `voice.situations` 里删掉对应那项 |
+| 群里「回 B 却答 A」 | 900ms 合批后仍保留每条说话人，prompt 里是 `A：…／B：…（@你）` | `src/agent/runner.ts` |
+| 模型的思考过程被当正文发进群 | `content` 为空就抛错，绝不回退到 `reasoning_content` | `src/agent/llm.ts` |
+| 拟人风格写在提示词里改不动 | 断句、打字延迟、错字后改、深夜变慢全部后置到发送前 | `src/agent/humanize.ts` |
+| 每轮都调模型，费用涨 | `Gate` 先判该不该回，不回的消息不花 token | `src/agent/decide.ts` |
+| 语音合成失败留一条听不见的语音 | TTS 失败把这条改回打字 | `src/agent/voice.ts` |
+| 表情发错图 | 视觉模型看图中帧产出 `emotions` + `desc`，替代文件名拆词 | `scripts/label-stickers.mjs` |
+| 掉线后没人知道 | 日志 + 控制台红色告警 + Windows 气泡；重连自动 | `src/health.ts` |
 
-**你说要，它就真发**：不看时间、不看情绪，也不吃每日上限（上限是拦它自己乱发的，不是拦你的）。这轮 prompt 里会明确写"对方要的是语音，必须发一条"，如果模型光顾着打字，系统会把它第一条直接念出去，不会让你白说一次。语气也有单独一档（`voice.tones.request`），默认是"像随手举着手机跟熟人说话"。
+## 架构
 
-它自己判断的那三种情境是可选的：命中之后 prompt 里才会多给模型一个 `[语音]` 的选项，它想用就念，不想用照常打字；**情境没命中时它写了 `[语音]` 也不发**。三个都不勾、只留「我要就发」，就是"你不发话它永远打字"——很多人最后会调成这样。
+```mermaid
+flowchart LR
+  Q[QQ 小号<br/>QQNT] -->|NapCat 注入| OB[OneBot v11<br/>正向 WS :3001]
+  OB --> C[onebot/client.ts]
+  C --> R[agent/runner.ts<br/>900ms 合批 · 调度 · 发送]
+  R --> D[decide.ts<br/>该不该回]
+  R --> P[prompt.ts<br/>人设 + 三档记忆 + 情境]
+  P --> L[llm.ts<br/>OpenAI 兼容 + 视觉]
+  L --> H[humanize.ts<br/>断句 · 延迟 · 错字]
+  H --> C
+  R --> V[voice.ts<br/>火山 / Edge 双引擎]
+  R --> S[stickers.ts<br/>情绪标签选图]
+  R <--> M[(store<br/>JSON 记忆)]
+  K[console/server.ts<br/>:8788] <--> R
+  SP[supervisor.mjs<br/>退避重启] --> R
+```
 
-**只有主人能收到语音**（`voice.ownerOnly`，默认开）。别人私聊它，再晚、再喊累，它也只会打字；`/语音` 指令本来就只有主人使得动。想让所有人都能收到就把 `ownerOnly` 改成 `false`。
+分层、一次消息的完整生命周期（含时序图）、数据文件与上限、配置三层与热更、扩展点，见 **[docs/架构说明.md](docs/架构说明.md)**。
 
-- **引擎**：默认走微软 Edge 朗读，免费、不用注册、零配置。想更自然就换火山豆包，两种填法：
-  - **新版控制台（语音合成 2.0，推荐）**：建一把 API Key（一串 UUID），只填 `.env` 的 `VOLC_TTS_API_KEY` 一行就够，不用凑 APP ID。音色要挑 2.0 的（`_uranus_bigtts` / `ICL_uranus_*` / `saturn_*`）。
-  - **旧版控制台**：`VOLC_TTS_APPID`（纯数字）+ `VOLC_TTS_TOKEN` 两个都填，走 v1 接口，音色要用 1.0 的 `_moon_bigtts`。
-  - 填了火山就自动切过去；火山挂了自动退回 Edge。
-- **72 个音色，控制台里挑**：分「角色扮演 26 / 日常女声 25 / 男声 15 / 配音搞怪 6」，每张卡带三个点表示情绪张力，点满的（傲娇女友、病娇姐姐、枕边低语…）最不像播报。卡片上点 ▶ 当场念一句给你听，还能搜（`御姐`、`病娇`、`温柔`）。全部是拿真 key 逐个打过确认能用的。
-- **语气比音色更管用**：火山 2.0 支持「指令遵循」——`voice.tones` 里给「你让它发／深夜／哄人／睡前」各写一句话（默认已经填好，比如"你已经很困了，说话有点含糊，声音放轻、放慢，不要播音腔"），模型照着这段话调情绪和语速，**不念出来、也不计费**。控制台「语音 → 语气」能改，改完点「裸音色对比」就能听出有语气和没语气的差别。AI 味多半不是音色不行，是照着稿子念。
-- **不重复花钱**：合成过的按「文本 + 音色 + 语气 + 语速」哈希存在 `data/voice/`，同一句"晚安"再发直接用缓存，最多留 200 条。
-- **失败不会变成哑巴**：合成失败（key 过期、微软限流）就把这条改回打字，绝不在 QQ 里留一条听不见的语音。
-- **太短的一句会被"吞"**：6 个字念出来只有 1.5 秒，QQ 的自动转文字经常只认出最后两个字（"下午好呀主人" → 只剩"主人"），听的人也容易只接住尾巴。所以现在要求语音那句 8～25 字、说完整一句；模型真只给两三个字时，系统会改念这一轮最长的那条。日志里会写时长（`… ≈ 1.5s`），低于 0.9 秒会警告。
-- **Edge 会抽风**：微软这个免费接口间歇性回 403（实测三次里成一次），所以里面自动重试三轮、每轮换新 `Sec-MS-GEC` 和连接 ID，现在基本能稳。
-- **一天最多 12 条**（`voice.maxPerDay`）——只算它自己判断着发的，你点名要的不计数。默认只私聊不发群（`voice.privateOnly`）、只对主人发（`voice.ownerOnly`）；超过 80 字的句子只念前面那一口，不会因为太长就退回打字。
-- **关掉**：`behavior.voice.enabled = false`。
-- **验证**：QQ 里说「发条语音」或发 `/语音 晚安` 都会真的发一条语音过来；发 `/语音` 不带内容则报引擎状态。`npm run doctor` 里也有这一段。
-- **没声音先跑体检**：`npm run voice:check` 会真的各合成一句（火山会花几分钱，加 `--no-volc` 就只测 Edge），把「哪一步不对、下一步去点哪里」直接打出来，比对着 401 猜快。
+## 快速开始
 
-## 指令（只有主人能用）
+```bash
+# 1. 协议端
+node scripts/setup-napcat.mjs      # 下载 NapCat 到 ./napcat
+node scripts/enable-ws.mjs         # 把 :3001 正向 WS 写进配置
+# 2. 登录小号：双击 login-qq.bat 扫码
+# 3. 模型
+cp .env.example .env               # 填 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL
+# 4. 起进程（守护进程 + 内核）
+npm start                          # 控制台 http://127.0.0.1:8788
+```
 
-在 QQ 里发，`/` 或 `／` 开头都行。别人发这些当没看见。
+不连 QQ 先看效果：
 
-| 指令 | 作用 |
-| --- | --- |
-| `/状态` | 在线时长、模型、表情张数、待办提醒 |
-| `/记忆` | 这个会话记下的印象 |
-| `/忘 3` | 删掉第 3 条印象（记错了能让它忘） |
-| `/reset` 或 `/清空` | 清掉当前会话的上下文 |
-| `/提醒 <时间> <内容>` | 例如 `/提醒 明天8点 吃药` |
-| `/提醒列表` / `/提醒删 1` | 看待办、删第 1 条 |
-| `/表情` | 报库存张数与套数 |
-| `/语音 <文本>` | 让我把这句话念出来发过去；不带内容就报语音状态 |
-| （不用斜杠）「发条语音」「说给我听」 | 同上，直接让我出声，不看时间 |
-| `/暂停` / `/继续` | 总开关，暂停后谁都不理 |
-| `/帮助` | 上面这张表 |
+```bash
+node scripts/mock-onebot.mjs       # 终端 A：假协议端 + 假模型
+LLM_BASE_URL=http://127.0.0.1:3002/v1 LLM_API_KEY=mock node src/index.ts   # 终端 B
+```
 
-## 表情包
+装、调参、语音、排错的完整步骤见 **[docs/使用手册.md](docs/使用手册.md)**。
 
-表情包就放一个文件夹：`data/stickers/`。她会不会发由模型自己决定 —— 写人设时告诉她"爱用表情包"就够了，模型想发的时候会输出 `[表情]` 或 `[表情:关键词]`，程序按关键词挑一张真正的图发出去。
+## 技术栈
 
-- 库存：默认是文档里那两套 —— **蓝色大肥鱼 157 张 + DeepSeek 二创 174 张 = 331 张**（来自 `anka-afk/blue-fat-fish-meme-pack` 与 `anka-afk/deepseek-fanart-meme-pack`，各 15 / 13 个情绪分类）；`npm run stickers` 还能从 `zhaoolee/ChineseBQB` 再拉一批别的画风，`--only aqua` 只拉某一包，`--limit 20` 改每包数量，`--keep` 只补不清空
-- **标签是看图来的，不是从文件名拆的**：`index.json` 里每张图有 `emotions`（1–3 个情绪，如 `["委屈"]`）和 `desc`（一句画面描述，能认出图上的字）。挑图优先按 `emotions` 精确命中，摸不到才回退到文件名/`tags` 里的关键词。二创那套 174 张文件名只有编号，早先硬拆出来的 `tags` 里全是 `deepseek二创`/`sticker`/`bf`/序号这类没用的词，33% 的图一个情绪都对不上
-- 重打标签：`npm run stickers:label` —— 视觉模型（`.env` 里的 `LLM_VISION_*`，glm-4v-flash 就够）逐张看图产出情绪 + 描述，断点续跑，失败的再跑一次补齐；`--force` 全部重打、`--limit 5` 试跑、`--dry` 只看结果不写盘
-- 看图打标的两个坑，脚本里已经绕开了：GIF 取**中间帧**而不是首帧（首帧多半只是"抱着爱心"，动作在后半段），并且让模型**先看脸再看情绪**（不然"瞪眼张嘴"会被一律判成开心）
-- 打不准的会标 `weak`：模型只写出"睁眼张嘴"这种、等于没看出情绪的，单独打标，挑图时排在最后 —— 宁可当兜底库存，也别拿它顶 `[表情:怕]`。这类图信息大多在配文上，额度恢复了跑一次 `npm run stickers:label -- --retry-weak` 会重打一遍（先抄图上的字，再判情绪）
-- 免费额度是按天限的：连续撞 429 脚本会自己停，第二天接着跑就行，已经打过的不会重打
-- 挑图的逻辑在 `src/agent/stickers.ts` 的 `EMOTIONS`：模型说 `[表情:馋]`，程序先找 `emotions` 带「馋」的，没有再按「吃/饭/奶茶/饿」这些词去文件名和标签里找，找不着才随便挑一张；只有一两张的冷门情绪不会报给模型，免得它想发却挑不出
-- 换成你自己的：直接把图丢进 `data/stickers/`，文件名里的中文会被当作关键词（`困-打哈欠.gif` 就带「困」标签）；也支持写 `data/stickers/index.json`，有视觉模型的话跑一次 `npm run stickers:label` 就能自动补上 `emotions`
-- 概率：`behavior.stickers.chanceAfter`（回完一句后随手补一张的概率，默认 0.1）、`minTextBetween`（同一会话至少隔几条文字）
-- 对方扔表情包过来，她有一半概率扔回去
-- 关掉：`behavior.stickers.enabled = false`
+| 层 | 选型 | 为什么 |
+| --- | --- | --- |
+| 运行时 | Node ≥ 22.6，原生执行 `.ts` | 不引构建链，`node src/index.ts` 直接跑 |
+| 协议 | OneBot v11 正向 WebSocket + NapCat | 接的是真实 QQ 客户端，不是模拟号 |
+| 模型 | 任意 OpenAI 兼容接口（DeepSeek / 智谱 / Ollama…） | 换模型只改 `.env` 三行 |
+| 后端 | `node:http` 手写路由 | 11 个接口不值得引框架 |
+| 前端 | 单文件 `ui.html`（原生 JS + CSS） | 服务端每次现读，改样式刷新即生效 |
+| 语音 | 火山豆包 2.0 + 微软 Edge 兜底 | 主引擎要自然，兜底要免费 |
+| 图片 | `sharp` | 送模型前统一转 JPEG，GIF 取中间帧 |
 
-## 看图片
-
-主人发图她能看懂（走 `llm.vision` 那个视觉模型）。所有图在送进模型前都会统一转成「最长边 1024 的 JPEG」—— 因为 glm-4v-flash 这类接口不认 GIF/WebP，直接丢过去会 400。这一步靠 `sharp`，已经装好。
-
-注意这是**看图**，不是认人：她分不清图里是谁，只会描述看到的东西再顺着聊。
-
-## 它会记住什么
-
-- 每个会话最近 30 条对话（`behavior.memory.window`）
-- 每 10 轮把前面的对话压成一小段"印象"存起来（`summarizeEvery`，默认 10），长期保留
-- 每个会话最多留 40 条"长期印象"（超出丢最早的），按时间旧的先走
-- 数据都在 `data/` 下，纯 JSON，可以直接看、直接删
-
-## 目录
+## 仓库结构
 
 ```
 src/
-  index.ts           装配 + 启动
-  config.ts          配置加载（config.json / .env 覆盖 / 默认值）
-  onebot/            OneBot v11 客户端与消息类型
-  agent/
-    decide.ts        该不该回、回多快
-    prompt.ts        拼 prompt
-    llm.ts           调模型
-    humanize.ts      断句、错字、延迟、去 AI 味
-    runner.ts        主循环：防抖合批 → 判断 → 生成 → 发 / 主动开口 / 闹钟 / 戳回
-    commands.ts      / 指令（只有主人有效）
-    when.ts          「明天八点」→ 时间戳
-    reminders.ts     到点提醒，落 data/reminders.json
-    proactive.ts     该不该自己先开口
-    stickers.ts      表情包挑选、存图、发图
-    voice.ts         发语音：情境判断 + 豆包/Edge 合成 + 缓存
-  store/             记忆与人设
-  console/           Web 控制台
-scripts/
-  setup-napcat.mjs   下载 NapCat
-  enable-ws.mjs      把 3001 端口的正向 WS 写进 NapCat 配置
-  doctor.mjs        搬家体检：缺什么一次列清（只读）
-  label-stickers.mjs 表情包重打标签：视觉模型逐张看图产出情绪 + 描述（npm run stickers:label）
-  voice-check.mjs   语音实测：哪个引擎能用、不能用的原因和下一步（npm run voice:check）
-  mock-onebot.mjs    本地假协议端 + 假模型（不连 QQ 也能测）
-  smoke.ts           离线自检：时间解析 / 指令 / 提醒 / 主动排班 / 表情库存
+  index.ts        装配：配置 → 存储 → OneBot 客户端 → Runner → 控制台
+  config.ts       三层配置（默认值 / config.json / .env）
+  agent/          对话内核：决定 / 提示词 / 模型 / 拟人 / 语音 / 表情 / 提醒 / 主循环
+  store/          会话记忆、人设、收件图、只增归档
+  onebot/         OneBot v11 客户端与类型
+  console/        server.ts（路由与 token）+ ui.html（单文件前端）
+scripts/          协议端安装、体检、守护、离线自检、表情打标、语音实测
+docs/             架构说明、使用手册、探针说明、截图
+data/             运行时数据（人设 / 记忆 / 表情 / 语音 / 收件箱）——不入库
+napcat/           NapCat 协议端与 QQ 登录态——不入库
 ```
 
-不连 QQ 想只看效果：
+## 工程自检
 
 ```bash
-node scripts/mock-onebot.mjs         # 终端 A
-LLM_BASE_URL=http://127.0.0.1:3002/v1 LLM_API_KEY=mock node src/index.ts   # 终端 B
-curl -X POST http://127.0.0.1:3002/test/private -d '{"text":"在吗"}' -H 'content-type: application/json'
+npm run check            # tsc --noEmit
+node scripts/smoke.ts    # 离线断言：时间解析 / 指令 / 提醒 / 主动排班 / 表情库存 / 语音权限
+npm run doctor           # 只读体检：缺哪个依赖、哪个端口没听、人设和记忆跟过来没有
+npm run voice:check      # 语音真合成一句，报哪一步不对
 ```
 
-## 换机器 / 多机同步
+CI 跑 `npm ci` + `npm run check`（见 `.github/workflows/ci.yml`）。
 
-这个项目在两台机器上来回开发过，目录也从 `D:\Dyu` 搬到了现在的位置。几件容易踩的事：
+## 怎么开发的
 
-- **开机自启写的是绝对路径**。换目录后必须重跑 `node scripts/install-autostart.mjs --with-qq`，否则登录 Windows 拉起来的是旧路径。
-- **NapCat 注入的是本机 QQ**，两台机器不能同时跑同一个小号（会互顶下线）。约定一台跑、一台只改代码。
-- **3.5G 里大部分不该同步**：`napcat/`（2.6G，含 QQ 登录态）、`data/stickers/`（597M）、`.tmp/`（日志和截图）、`node_modules/`、`.env`（密钥）建议排除；真正要同步的是 `src/ scripts/ docs/ data/persona.md data/memory/ config.json`。
-- `config.json` 两台机器各自改过，同步时出现 `sync-conflict` 文件先 `diff` 再决定留哪份 —— 它决定她多爱说话、语音开不开。
+AI 结对产出：人给约束（协议语义、状态机、验收点），AI 出实现，`tsc --noEmit` 与离线断言判对错。踩出来的事故不写进注释就写进不变量——上面「解决的问题」那 7 条，就是这套流程的产物。设计取舍见 [README 下方](#设计取舍)。
 
-开发过程、踩过的坑和还没做完的事都记在 [`docs/项目现状.md`](docs/项目现状.md)。
+## 设计取舍
 
-## 出问题了
+- **单仓、单进程**：内核、控制台、脚本共享 `config.ts` 与 `store/`；代价是单机单号。
+- **前端不用构建**：省一条构建链，代价是没有组件化和类型检查。
+- **记忆用三档 JSON**：印象 40 / 熟悉的人 15 / 答应过的事 10，删印象不影响另外两档；代价是并发写依赖单进程。
+- **配置热更只开一个口子**：`POST /api/config` 白名单只允许 `behavior` / `debug`，不碰 apiKey 与端口。
 
-| 现象 | 怎么办 |
-| --- | --- |
-| 控制台显示「离线」/ NapCat 窗口说「账号状态变更为离线」 | 先 `npm run status` 看是真掉线还是 QQ 自己的在线状态抖动。真掉线就双击 `login-qq.bat` 重新扫码，**Dyu 不用重启**，NapCat 起来它自己连回来 |
-| 协议端连不上（日志一直「正在重连」） | NapCat 没跑或没开 WS。双击 `login-qq.bat`；再确认 `napcat/config/onebot11_<小号>.json` 里有 3001 端口，没有就跑 `node scripts/enable-ws.mjs` 然后重启 NapCat |
-| 它回「图没刷出来」 | 正常，默认没有视觉模型，它会照实说看不到。见下面「让它能看图」 |
-| 说话还是很 AI | 改 `data/persona.md`，比调参数有用得多 |
+## Roadmap
 
-### 让它能看图
+- [x] 内核 + 控制台 + 双引擎语音 + 表情情绪索引 + 守护进程
+- [x] 离线自检与只读体检脚本
+- [ ] 语音在 QQ 内的听感验收（目前只验到本地合成成功）
+- [ ] 弱标签表情重打（只有画面描述、判不出情绪的约 150 张）
+- [ ] 非 Windows 环境的适配验证（当前只在 Windows 验证过）
 
-默认图片只当作「加载不出来」，它会照实说看不到——这反而是最像人的失败方式。要真能看，填一个多模态模型：
+## 参与贡献
 
-```ini
-# .env
-LLM_VISION_BASE_URL=https://open.bigmodel.cn/api/paas/v4
-LLM_VISION_API_KEY=xxx
-LLM_VISION_MODEL=glm-4v-flash
-```
+见 [CONTRIBUTING.md](CONTRIBUTING.md)。个人项目，Issue / PR 都欢迎，尤其欢迎：拟人化规则的实测反馈、语音引擎适配、非 Windows 环境验证。
 
-任何 OpenAI 兼容的多模态模型都行（智谱 `glm-4v-flash` 免费、硅基流动的 Qwen2.5-VL、通义 `qwen-vl-plus`）。不填 `LLM_VISION_MODEL` 就一直走纯文本模式。
+## 协议
 
-## 几句实话
+[MIT](LICENSE)
 
-- **这是非官方协议**。用大号 = 拿主号赌。只用小号，别发广告、别自动加好友、别在短时间里群发，这是被封的三个主要原因。
-- 登录时 NapCat 会接管这台电脑上的 QQ 客户端。你手机上的大号不受影响，但这台电脑的 QQ 就是小号了。想同时用大号，用 NapCat 的 OneKey 版另装一份 QQ（`node scripts/setup-napcat.mjs --onekey`）。
-- 模型会有"AI 味"。真要像人，80% 靠 `data/persona.md` 写得像真人，20% 靠 `humanize` 的延迟和断句。`style.bannedPhrases` 里那些词就是最常见的破绽。
-- 默认关掉了一切主动行为（不主动加人、不主动发消息、被拉群不吭声）。它只会回应。
+## 免责声明
 
-## 花多少钱
-
-按 2026 年 10 月的 deepseek-chat 价（输入 1 元 / 输出 4 元，每百万 token；命中缓存的输入更便宜）：
-
-- 一次回复大约带 1200 token 上下文（人设 + 记忆 + 最近 30 条）、输出 100 token 左右 → **约 0.0016 元一条**，聊 600 多条一块钱
-- 每 10 轮多一次"记忆总结"调用，金额可忽略（几百 token）
-- 看去图走 `llm.vision`，用免费的 glm-4v-flash 就是 0 元
-- **语音**：默认走 Edge 朗读，0 元。换成火山豆包的话按字符算（3 元/万字符），一条二十来字 ≈ **半分到一分钱**；而且同一句话第二次发直接命中本地缓存，不再计费。按默认的"自己判断着发的最多 12 条"，一个月的语音开销基本是几毛钱
-
-对比一下：文档里那套 AstrBot 方案用的是豆包按分钟计费（约 1 元/分钟），一条几秒的语音就是几分钱。
-
-## 和 AstrBot 版（「大肥鱼」教程）有什么不一样
-
-Dyu 是自己写内核，那篇教程是拼插件。像人这部分两边差不多，区别在于：
-
-- **Dyu 有的**：看图（vision）、发语音（豆包 / Edge 双引擎，你说要就发、平时按情境触发）、离线可测（`mock-onebot.mjs`）、守护进程退避重启、掉线气泡通知、Web 控制台能看"为什么没回"、一个 `config.json` 管所有旋钮、没有插件市场那层依赖
-- **AstrBot 版有的**：主动找人说话、提醒、QQ 空间说说、改签名、唱歌、331 张表情包、`/lmem` 之类的管理指令
-
-完整对照（含每项改成什么样、代价多少）见 [`docs/对照大肥鱼.md`](docs/对照大肥鱼.md)。
+本项目通过 NapCat 注入本机 QQ 客户端接入非官方协议，**只建议用不常用的小号**，并自行评估账号风险。仓库不含任何账号、密钥或聊天数据：`.env`、`config.json`、`data/`、`napcat/` 均不入库；截图中的 QQ 号已打码。

@@ -26,6 +26,8 @@ export type ConsoleDeps = {
   health: Health;
   getSelf: () => { selfId: number; selfName: string; online: boolean };
   activity: ActivityEvent[];
+  /** 控制台自己发的消息也要进「动态」，否则手动发的在记录里查不到 */
+  emitActivity?: (ev: ActivityEvent) => void;
   onRestart?: () => void;
   supervised?: boolean;
 };
@@ -94,29 +96,60 @@ export function startConsole(deps: ConsoleDeps): http.Server {
     return '';
   }
 
+  function isLocalReq(req: http.IncomingMessage): boolean {
+    const a = req.socket.remoteAddress ?? '';
+    return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+  }
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const route = url.pathname;
 
-    // 口令门：?t=<token> 换成 cookie 后跳回干净地址，之后靠 cookie 用
+    // 口令门：首页带 ?t=<token> 换成 cookie 后跳回干净地址；其它路由带 ?t= 就直接放行这一次
+    // （预览面板、命令行这类不存 cookie 的客户端也能用）
     if (gated) {
       const q = url.searchParams.get('t') ?? '';
       if (tokenOk(q)) {
-        const rest = new URL(url.toString());
-        rest.searchParams.delete('t');
-        res.writeHead(302, {
-          'set-cookie': `${COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`,
-          location: rest.pathname + rest.search,
-        });
-        res.end();
-        return;
-      }
-      if (!tokenOk(cookieToken(req))) {
-        const hint = `需要口令：http://<这台机器的IP>:${cfg.console.port}/?t=<console.token>`;
-        if (route.startsWith('/api/')) json(res, 401, { error: hint });
-        else {
+        res.setHeader(
+          'set-cookie',
+          `${COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`,
+        );
+        if (req.method === 'GET' && (route === '/' || route === '/index.html')) {
+          const rest = new URL(url.toString());
+          rest.searchParams.delete('t');
+          res.writeHead(302, { location: rest.pathname + rest.search });
+          res.end();
+          return;
+        }
+      } else if (!tokenOk(cookieToken(req))) {
+        const port = cfg.console.port;
+        if (route.startsWith('/api/')) {
+          json(res, 401, { error: `需要口令：/?t=<console.token>（这台机器上可用 http://127.0.0.1:${port}/?t=…）` });
+        } else if (isLocalReq(req)) {
+          // 本机访问：直接把能点的链接给出来，省得去 config.json 里翻 token
+          const link = `/?t=${encodeURIComponent(token)}`;
+          const html = `<!doctype html><meta charset="utf-8"><title>Dyu · 需要口令</title>
+<style>
+  body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+       background:#080a0c;color:#e8e4dc;font:14px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .card{max-width:420px;padding:28px 32px;border:1px solid #24282c;border-radius:14px;background:#0e1114}
+  h1{margin:0 0 10px;font-size:16px;font-weight:600;color:#e3b472}
+  p{margin:0 0 12px;color:#9aa1a8}
+  a{display:inline-block;margin:6px 0 12px;padding:9px 16px;border-radius:9px;
+    background:#e3b472;color:#15181b;font-weight:600;text-decoration:none}
+  small{color:#666e75}
+</style>
+<div class="card">
+  <h1>这个控制台设了口令</h1>
+  <p>点下面的按钮进去，浏览器会记住 30 天，之后直接开 127.0.0.1:${port} 就行。</p>
+  <a href="${link}">进入控制台</a>
+  <p><small>这个入口只在这台机器上（127.0.0.1）才会显示；局域网访问要用带口令的完整地址。</small></p>
+</div>`;
+          res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+          res.end(html);
+        } else {
           res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-          res.end(hint);
+          res.end(`需要口令：http://<这台机器的IP>:${port}/?t=<console.token>`);
         }
         return;
       }
@@ -157,7 +190,9 @@ export function startConsole(deps: ConsoleDeps): http.Server {
           self,
           paused: store.state.paused,
           chats,
-          activity: deps.activity.slice(-80),
+          // 多给一些：前端只显示最近 60 条，但各个筛选（尤其"发"）要能在更长的
+          // 时间窗里找到东西，不然稀疏的"我：xxx"会被收/跳过冲没
+          activity: deps.activity.slice(-400),
           model: cfg.llm.model,
           personaPath: PERSONA_PATH,
         });
@@ -401,6 +436,13 @@ export function startConsole(deps: ConsoleDeps): http.Server {
         store.record(chat.key, { role: 'me', name: deps.getSelf().selfName, text, ts: Date.now() });
         chat.lastSpoke = Date.now();
         log.sent(`[手动] ${text}`);
+        deps.emitActivity?.({
+          type: 'outgoing',
+          key: chat.key,
+          text: `[手动] ${text}`,
+          ts: Date.now(),
+          kind: chat.kind === 'group' ? 'group' : 'private',
+        });
         json(res, 200, { ok: true });
         return;
       }
