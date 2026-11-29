@@ -481,8 +481,8 @@ export const TENANTS_DIR = path.join(DATA_DIR, 'tenants');
 export const TENANT_DIR = path.join(TENANTS_DIR, TENANT_ID);
 /** 跨租户共享的东西（身份绑定表） */
 export const GLOBAL_DIR = path.join(DATA_DIR, 'global');
-/** 会话缓冲（每会话一个 json）。key 里的冒号会被替换成下划线 */
-export const CONV_DIR = path.join(TENANT_DIR, 'conversations');
+/** 会话缓冲（每会话一个 json）。key 里的冒号会被替换成下划线。存项目根的 logs/，方便直接翻 */
+export const CONV_DIR = path.join(ROOT, 'logs');
 /** L0 原始层：按天追加的 jsonl，只增不删 */
 export const ARCHIVE_DIR = path.join(TENANT_DIR, 'archive');
 /** 记忆：L1 事实（facts_*.json）+ L2 画像（profile_*.json） */

@@ -50,7 +50,7 @@ export type ClaimPort = {
 export type CommandCtx = {
   text: string;
   key: string;
-  kind: 'private' | 'group';
+  kind: 'private' | 'group' | 'app';
   personId: PersonId;
   isOwner: boolean;
   cfg: Config;

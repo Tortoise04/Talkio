@@ -15,6 +15,8 @@
  *   POST /api/settings     { path, value } 改一项，写回 config.json 并立刻生效
  *   POST /api/send         { key, text } 手动让它说一句
  *   GET  /api/ping         存活
+ *   GET  /api/bot          连接状态 / 是否暂停 / 能不能重启
+ *   POST /api/bot          { action: start|stop|pause|resume|restart }
  *
  * 口令门沿用旧做法：配了 `console.token` 就必须带 `?t=<token>`（换 cookie，30 天）。
  * 绑在 `console.access` 上：`lan` 时 token 是**必填**的，这条在 config 里就挡住了。
@@ -54,6 +56,10 @@ export type ConsoleDeps = {
   tenant: string;
   selfName: () => string;
   startedAt: number;
+  /** 启停看的是连接：close() 之后不再收消息，控制台还活着 */
+  adapter: { online: boolean; connect(): void; close(): void };
+  /** 重启交给 index.ts 判断（有没有守护进程在看着），成功时它自己退出 code 75 */
+  restart: { canRestart: boolean; run: () => { ok: boolean; error?: string } };
 };
 
 function json(res: http.ServerResponse, code: number, body: unknown): void {
@@ -134,11 +140,53 @@ export function startConsole(deps: ConsoleDeps): http.Server {
         return;
       }
 
+      // 启停 / 暂停回复 / 重启
+      if (req.method === 'GET' && route === '/api/bot') {
+        json(res, 200, {
+          online: deps.adapter.online,
+          paused: deps.runtime.paused,
+          canRestart: deps.restart.canRestart,
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/api/bot') {
+        const body = JSON.parse(await readBody(req)) as { action?: string };
+        const action = String(body.action ?? '');
+        if (action === 'start' || action === 'stop') {
+          if (action === 'start') deps.adapter.connect();
+          else deps.adapter.close();
+          log.ok(action === 'start' ? '控制台：已连接协议端' : '控制台：已断开协议端（不再收消息）');
+          json(res, 200, { ok: true, online: action === 'start' });
+          return;
+        }
+        if (action === 'pause' || action === 'resume') {
+          deps.runtime.setPaused(action === 'pause');
+          json(res, 200, { ok: true, paused: action === 'pause' });
+          return;
+        }
+        if (action === 'restart') {
+          const r = deps.restart.run();
+          if (!r.ok) {
+            json(res, 409, { error: r.error });
+            return;
+          }
+          json(res, 200, { ok: true, restarting: true });
+          return;
+        }
+        json(res, 400, { error: 'action 只能是 start / stop / pause / resume / restart' });
+        return;
+      }
+
       if (req.method === 'GET' && route === '/api/state') {
         const keys = deps.conversations.storedKeys();
         const chats = keys
           .map((key) => {
-            const kind = key.startsWith('g:') ? 'group' : 'private';
+            const kind = key.startsWith('g:')
+              ? ('group' as const)
+              : key.startsWith('a:')
+                ? ('app' as const)
+                : ('private' as const);
             const conv = deps.conversations.get(key, kind, key.slice(2), '');
             const win = deps.conversations.window(key);
             const last = conv.messages[conv.messages.length - 1];
@@ -164,7 +212,9 @@ export function startConsole(deps: ConsoleDeps): http.Server {
         const people = deps.store.persons().length;
         json(res, 200, {
           self: deps.selfName(),
-          online: deps.runtime.running,
+          online: deps.adapter.online,
+          paused: deps.runtime.paused,
+          canRestart: deps.restart.canRestart,
           dryRun: cfg.debug.dryRun,
           tenant: deps.tenant,
           relation: cfg.relationship,
@@ -187,13 +237,18 @@ export function startConsole(deps: ConsoleDeps): http.Server {
       // 两边的 ts 有重叠，按 ts+文字去重；`before` 是纯游标（不含），所以翻页不会重复也不会跳。
       if (req.method === 'GET' && route === '/api/history') {
         const key = (url.searchParams.get('key') ?? '').trim();
-        if (!/^[gp]:\d+$/.test(key)) {
-          json(res, 400, { error: '要 ?key=p:12345 或 g:12345' });
+        // p:/g: 是 QQ，a:<personId> 是 App 自己的会话（personId 里带冒号，所以不放宽成 \d+）
+        if (!/^[gpa]:[\w:-]+$/.test(key)) {
+          json(res, 400, { error: '要 ?key=p:12345、g:12345 或 a:<personId>' });
           return;
         }
         const before = Number(url.searchParams.get('before') ?? 0) || 0;
         const limit = Math.max(1, Math.min(200, Math.floor(Number(url.searchParams.get('limit') ?? 60)) || 60));
-        const kind = key.startsWith('g:') ? 'group' : 'private';
+        const kind = key.startsWith('g:')
+          ? ('group' as const)
+          : key.startsWith('a:')
+            ? ('app' as const)
+            : ('private' as const);
         const conv = deps.conversations.get(key, kind, key.slice(2), '');
 
         const seen = new Set<string>();
@@ -396,8 +451,25 @@ export function startConsole(deps: ConsoleDeps): http.Server {
           json(res, 400, { error: '要 { key, text }' });
           return;
         }
+        // a: 是 App 自己的会话，没有 "QQ 那边发出去" 这回事；让它走 /api/chat 才有回复
+        if (body.key.startsWith('a:')) {
+          json(res, 400, { error: 'App 会话请用 POST /api/chat { key, text }' });
+          return;
+        }
         const ok = await deps.runtime.sendManual(body.key, body.text);
         json(res, ok ? 200 : 500, { ok });
+        return;
+      }
+
+      // App 里说一句话：进模型、拿回复，但**不出站** —— 回复只写进会话，App 自己轮询历史取
+      if (req.method === 'POST' && route === '/api/chat') {
+        const body = JSON.parse(await readBody(req)) as { key?: string; text?: string };
+        if (!body.key || !body.text) {
+          json(res, 400, { error: '要 { key: "a:<personId>", text }' });
+          return;
+        }
+        const out = await deps.runtime.appChat(body.key, body.text);
+        json(res, out.ok ? 200 : 400, out);
         return;
       }
 

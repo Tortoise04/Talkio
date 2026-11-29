@@ -53,6 +53,7 @@
   .badge.on { color: var(--ok); border-color: #c3e0cd; background: #eef7f1; }
   .badge.dry { color: #8a5a12; border-color: var(--accent-line); background: var(--accent-soft); }
   .badge.off { color: var(--warn); border-color: #eed3cb; background: #fdf0ec; }
+  .badge[hidden] { display: none; }
   .spacer { flex: 1; }
   main { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
   @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
@@ -95,7 +96,8 @@
   .modal-head { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); margin-bottom: 12px; }
   .modal-head .t { flex: 1; font-weight: 600; }
   .modal-box h2:first-of-type { margin-top: 0; }
-  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .bar { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .bar h2 { margin: 0; }
 
   .msgs { display: flex; flex-direction: column; gap: 8px; max-height: 560px; overflow-y: auto; padding-right: 4px; }
   .msg { display: flex; flex-direction: column; max-width: 78%; }
@@ -143,6 +145,9 @@
     cursor: pointer;
   }
   button.ghost { background: var(--panel); color: var(--dim); border: 1px solid var(--line); font-weight: 400; }
+  button.sm { padding: 3px 11px; border-radius: 999px; font-size: 12px; }
+  .botctl { display: flex; gap: 6px; }
+  body.restarting #toast { opacity: 1; }
   button:disabled { opacity: .5; cursor: default; }
   .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .hint { color: var(--faint); font-size: 12px; margin-top: 6px; }
@@ -183,7 +188,13 @@
   <span class="name" id="self">Talkio</span>
   <span class="badge" id="conn">连接中…</span>
   <span class="badge" id="dry">dryRun</span>
+  <span class="badge off" id="paused" hidden>暂停回复</span>
   <span class="spacer"></span>
+  <div class="botctl">
+    <button class="ghost sm" id="btnPower">停止</button>
+    <button class="ghost sm" id="btnPause">暂停回复</button>
+    <button class="ghost sm" id="btnRestart">重启</button>
+  </div>
   <span class="badge" id="stats"></span>
   <div class="tabs">
     <button class="tab on" id="tabChat">会话</button>
@@ -196,15 +207,15 @@
   <div id="chats"></div>
   <div id="detail">
     <h2>选左边一个会话</h2>
-    <div class="card empty">左边列出最近的会话。点一行看聊天记录；它记得这个人什么，点记录上方的「它是谁」弹出来。人格和各项开关在顶上的「设置」里。</div>
+    <div class="card empty">左边列出最近的会话。点一行看聊天记录；记忆按人记，点标题右边的「记忆」看。人格和各项开关在顶上的「设置」里。</div>
   </div>
 </main>
 
 <div id="toast"></div>
 
-<div id="modal" hidden>
+<div id="modal" class="modal" hidden>
   <div class="modal-box">
-    <div class="modal-head"><span class="t" id="modalTitle">它是谁</span><button class="ghost" id="modalClose" style="padding:3px 14px">关闭</button></div>
+    <div class="modal-head"><span class="t" id="modalTitle">记忆</span><button class="ghost" id="modalClose" style="padding:3px 14px">关闭</button></div>
     <div id="modalBody"></div>
   </div>
 </div>
@@ -223,12 +234,15 @@ function setTab(which) {
 }
 
 function placeholder() {
+  stopTail();
+  histKey = null;
   current = null;
   document.querySelectorAll('.chat').forEach((el) => el.classList.remove('active'));
-  $('detail').innerHTML = '<h2>选左边一个会话</h2><div class="card empty">左边列出最近的会话。点一行看聊天记录；它记得这个人什么，点记录上方的「它是谁」弹出来。人格和各项开关在顶上的「设置」里。</div>';
+  $('detail').innerHTML = '<h2>选左边一个会话</h2><div class="card empty">左边列出最近的会话。点一行看聊天记录；记忆按人记，点标题右边的「记忆」看。人格和各项开关在顶上的「设置」里。</div>';
 }
 
 function showSettingsTab() {
+  stopTail();
   setTab('settings');
   openSettings().catch((e) => toast(e.message));
 }
@@ -266,12 +280,69 @@ async function api(path, opts) {
   return body;
 }
 
+// 顶部那排开关：状态灯（#conn）+ 停止/启动、暂停回复、重启
+function applyBot(s) {
+  const conn = $('conn');
+  conn.textContent = s.online ? '在线' : '已停止';
+  conn.className = 'badge ' + (s.online ? 'on' : 'off');
+  $('paused').hidden = !s.paused;
+  $('btnPower').textContent = s.online ? '停止' : '启动';
+  $('btnPause').textContent = s.paused ? '恢复回复' : '暂停回复';
+  const rs = $('btnRestart');
+  rs.disabled = s.canRestart === false;
+  rs.title = s.canRestart === false ? '不是守护进程起的（npm start），重启会直接停掉且没人拉回来' : '断开连接、退出进程，守护进程 1 秒后拉起来';
+}
+
+async function botAction(action) {
+  const btn = { start: 'btnPower', stop: 'btnPower', pause: 'btnPause', resume: 'btnPause', restart: 'btnRestart' }[action];
+  if (btn) $(btn).disabled = true;
+  try {
+    const r = await api('/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action }),
+    });
+    if (action === 'restart' && r.restarting) {
+      toast('正在重启，页面几秒后自己回来…');
+      waitRestart();
+      return;
+    }
+    toast(action === 'start' ? '已连上，开始收消息' : action === 'stop' ? '已断开，不再收消息（控制台还活着）' : action === 'pause' ? '暂停回复：照记，不回' : '已恢复回复');
+    await loadState();
+  } catch (e) {
+    toast('没成：' + e.message);
+  } finally {
+    if (btn) $(btn).disabled = false;
+  }
+}
+
+// 重启时这个进程会消失：轮询 /api/ping，回来就整页刷一次
+async function waitRestart() {
+  document.body.classList.add('restarting');
+  for (let i = 0; i < 40; i += 1) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const res = await fetch('/api/ping', { cache: 'no-store' });
+      if (res.ok) {
+        location.reload();
+        return;
+      }
+    } catch {
+      /* 还没起来，接着等 */
+    }
+  }
+  document.body.classList.remove('restarting');
+  toast('等了 40 秒还没回来，去机器上看一眼 .tmp/bot.log');
+}
+
+$('btnPower').onclick = () => botAction($('btnPower').textContent === '停止' ? 'stop' : 'start');
+$('btnPause').onclick = () => botAction($('btnPause').textContent === '暂停回复' ? 'pause' : 'resume');
+$('btnRestart').onclick = () => botAction('restart');
+
 async function loadState() {
   const s = await api('/api/state');
   $('self').textContent = s.self || 'Talkio';
-  const conn = $('conn');
-  conn.textContent = s.online ? '在线' : '离线';
-  conn.className = 'badge ' + (s.online ? 'on' : 'off');
+  applyBot(s);
   const dry = $('dry');
   dry.textContent = s.dryRun ? 'dryRun 开着（不发消息）' : '会真的发消息';
   dry.className = 'badge ' + (s.dryRun ? 'dry' : 'off');
@@ -283,7 +354,7 @@ async function loadState() {
     ? s.chats
         .map(
           (c) => `<div class="chat${current === c.key ? ' active' : ''}" data-key="${esc(c.key)}">
-      <div class="row1"><span class="who"><span class="chip${c.kind === 'group' ? ' g' : ''}">${c.kind === 'group' ? '群' : '私聊'}</span>${esc(c.name)}</span><span class="k">${c.messages} 条</span></div>
+      <div class="row1"><span class="who"><span class="chip${c.kind === 'group' ? ' g' : ''}">${c.kind === 'group' ? '群' : c.kind === 'app' ? 'App' : '私聊'}</span>${esc(c.name) || (c.kind === 'group' ? '群 ' + esc(c.key.slice(2)) : '（没名字）')}</span><span class="k">${c.messages} 条</span></div>
       <div class="snippet">${esc(c.lastText) || '（还没有消息）'}</div>
       <div class="k">${ago(c.lastActive)}${c.archived ? `｜归档 ${num(c.archived)} 条` : ''}</div>
     </div>`,
@@ -319,6 +390,44 @@ function msgHtml(m) {
 
 let histKey = null;
 let histOldest = 0;
+/** 已经把哪些消息画到屏幕上了（`ts|text`）。轮询靠它只补新来的，不重画、不跳视图 */
+const rendered = new Set();
+let tailTimer = null;
+
+const msgId = (m) => `${m.ts}|${m.text}`;
+
+function stopTail() {
+  if (tailTimer) clearInterval(tailTimer);
+  tailTimer = null;
+}
+
+/** 盯着当前会话的尾巴：有新消息就补在后面。5 秒一次，标签页看不见时不动 */
+function startTail(key) {
+  stopTail();
+  tailTimer = setInterval(() => {
+    if (document.hidden) return;
+    refreshTail(key).catch(() => {});
+  }, 5000);
+}
+
+async function refreshTail(key) {
+  if (histKey !== key || !$('msgs') || !$('histHint')) return;
+  const h = await api(`/api/history?key=${encodeURIComponent(key)}&limit=60`);
+  if (histKey !== key || !$('msgs')) return; // 这期间换了会话
+  const box = $('msgs');
+  const fresh = h.messages.filter((m) => !rendered.has(msgId(m)));
+  if (fresh.length) {
+    // 贴在底部才跟着滚；正翻旧记录就别把人拽走
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    if (box.querySelector('.empty')) box.innerHTML = '';
+    box.insertAdjacentHTML('beforeend', fresh.map(msgHtml).join(''));
+    fresh.forEach((m) => rendered.add(msgId(m)));
+    if (atBottom) box.scrollTop = box.scrollHeight;
+    loadState().catch(() => {});
+  }
+  const from = h.archive.from ? when(h.archive.from) : '';
+  $('histHint').textContent = `内存 ${h.stored} 条（进 prompt 只看最后 ${h.windowSize} 条）｜归档 ${h.archive.lines} 条${from ? `（${from} 起）` : ''}`;
+}
 
 async function loadHistory(key, before, older) {
   const h = await api(`/api/history?key=${encodeURIComponent(key)}&limit=60${before ? `&before=${before}` : ''}`);
@@ -330,9 +439,11 @@ async function loadHistory(key, before, older) {
     box.insertAdjacentHTML('afterbegin', html);
     box.scrollTop = box.scrollHeight - keep;
   } else {
+    rendered.clear();
     box.innerHTML = html || '<div class="empty">这里还没有消息</div>';
     box.scrollTop = box.scrollHeight;
   }
+  h.messages.forEach((m) => rendered.add(msgId(m)));
   histOldest = h.messages.length ? h.messages[0].ts : histOldest;
   const from = h.archive.from ? when(h.archive.from) : '';
   $('histHint').textContent = `内存 ${h.stored} 条（进 prompt 只看最后 ${h.windowSize} 条）｜归档 ${h.archive.lines} 条${from ? `（${from} 起）` : ''}`;
@@ -342,7 +453,7 @@ async function loadHistory(key, before, older) {
 }
 
 // ── 记忆弹窗 ────────────────────────────────────────────────
-// 以前这四块常驻在会话页右半边，把聊天记录挤成一条窄缝；现在点「它是谁」弹出来。
+// 以前这四块常驻在会话页右半边，把聊天记录挤成一条窄缝；现在点标题右边的「记忆」弹出来。
 function memoryBody(kind, id, person, mem) {
   const listOf = (items, render) => (items.length ? `<ul>${items.map(render).join('')}</ul>` : '<div class="empty">空的</div>');
   if (kind === 'group')
@@ -364,10 +475,10 @@ function memoryBody(kind, id, person, mem) {
 async function openMemory(key) {
   const kind = key.startsWith('g:') ? 'group' : 'private';
   const id = key.slice(2);
-  const name = chatsByKey[key]?.name || id;
+  const name = chatsByKey[key]?.name || (kind === 'group' ? `群 ${id}` : id);
   const person = personOf(key);
   const mem = person ? await api(`/api/memory?person=${encodeURIComponent(person)}`).catch(() => null) : null;
-  $('modalTitle').textContent = kind === 'group' ? `它是谁 —— 群 ${name}` : `它是谁 —— ${person}`;
+  $('modalTitle').textContent = kind === 'group' ? `记忆 —— 群 ${name}` : `记忆 —— ${person}`;
   $('modalBody').innerHTML = memoryBody(kind, id, person, mem);
   $('modal').hidden = false;
 }
@@ -382,13 +493,12 @@ async function openChat(key) {
   document.querySelectorAll('.chat').forEach((el) => el.classList.toggle('active', el.dataset.key === key));
   const kind = key.startsWith('g:') ? 'group' : 'private';
   const id = key.slice(2);
-  const name = chatsByKey[key]?.name || id;
+  const name = chatsByKey[key]?.name || (kind === 'group' ? `群 ${id}` : id);
 
   $('detail').innerHTML = `
-    <h2>${kind === 'group' ? `群 —— ${esc(name)}（群号 ${esc(id)}）` : `${esc(name)}（QQ ${esc(id)}）`}</h2>
     <div class="bar">
-      <button class="ghost" id="memBtn">它是谁</button>
-      <span class="hint" style="margin:0">${kind === 'group' ? '群聊 —— 记忆按人记，这里只说清楚这一点' : '点开看它记得这个人什么'}</span>
+      <h2>${kind === 'group' ? `群 —— ${esc(name)}（群号 ${esc(id)}）` : `${esc(name)}（QQ ${esc(id)}）`}</h2>
+      <button class="ghost" id="memBtn" style="padding:3px 14px">记忆</button>
     </div>
 
     <h2>聊天记录</h2>
@@ -412,6 +522,8 @@ async function openChat(key) {
     loadHistory(key, histOldest, true).catch((e) => toast('失败：' + e.message));
   };
   $('memBtn').onclick = () => openMemory(key).catch((e) => toast('读不到记忆：' + e.message));
+
+  startTail(key);
 
   $('say').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('send').click(); });
   $('send').onclick = async () => {
@@ -538,6 +650,7 @@ async function openSettings() {
 }
 
 async function openBind() {
+  stopTail();
   setTab('chat');
   current = null;
   document.querySelectorAll('.chat').forEach((el) => el.classList.remove('active'));

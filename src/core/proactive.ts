@@ -14,7 +14,7 @@ import type { Config } from '../infra/config.ts';
 /** 只要这几个字段，别把整个会话对象拖进来 */
 export type ProactiveChat = {
   key: string;
-  kind: 'private' | 'group';
+  kind: 'private' | 'group' | 'app';
   lastActive: number;
   unanswered: number;
 };

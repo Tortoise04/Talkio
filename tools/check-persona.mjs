@@ -1,8 +1,9 @@
 /**
  * 关系段断言（M4a 验收）。
  *
- * 断言四件事：
- *   1. system prompt 里不出现「主人」二字 —— 关系由 config 说，不写死人设
+ * 断言五件事：
+ *   1. system prompt 里不出现「主人」二字 —— 关系由 config 说，不写死人设。
+ *      **唯一例外**是那条禁令本身（"别管任何人叫主人"，2026-11-29 真机复现"对谁都叫主人"后加的）
  *   2. 不是拥有者说话时，明确说"是别人"，且不提关系
  *   3. 五种 kind 各自的关键词都出现在 prompt 里
  *   4. intimacy 真的改变语气（high 允许撒娇 / low 不允许）
@@ -13,6 +14,8 @@
 import { buildMessages } from '../src/core/prompt/build.ts';
 
 const BANNED = '主人';
+/** 唯一允许出现「主人」的那条禁令 —— 它必须出现，且只允许它出现 */
+const OWNER_RULE = '别管任何人叫主人';
 
 function makeInput(over = {}) {
   return {
@@ -132,10 +135,14 @@ for (const c of cases) {
   const sys = systemOf(c.input);
   const problems = [];
 
-  if (sys.includes(BANNED)) {
-    const where = sys.split('\n').find((l) => l.includes(BANNED));
-    problems.push(`出现了「${BANNED}」：${where?.trim().slice(0, 60)}`);
+  // 除了那条禁令，别处不该出现「主人」
+  const stray = sys
+    .split('\n')
+    .filter((l) => l.includes(BANNED) && !l.includes(OWNER_RULE));
+  if (stray.length) {
+    problems.push(`出现了「${BANNED}」：${stray[0].trim().slice(0, 60)}`);
   }
+  if (!sys.includes(OWNER_RULE)) problems.push('缺少那条"别管别人叫主人"的禁令');
   for (const m of c.must) if (!sys.includes(m)) problems.push(`缺少「${m}」`);
   for (const m of c.mustNot ?? []) if (sys.includes(m)) problems.push(`不该有「${m}」`);
   if (sys.includes('{{')) problems.push('模板变量没替换');

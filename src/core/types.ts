@@ -53,6 +53,11 @@ export type Incoming = {
   /** 协议端的数值 id，Gate 的 owner 判断在用。M5 之后由 personId 取代。 */
   userId: number;
   name: string;
+  /**
+   * 群名。群消息里 `name` 是"谁说的"，会话名得用这个 ——
+   * 不分开的话，群名会跟着最后一个说话的人变（`conversations.get()` 会拿它覆盖会话名）。
+   */
+  chatName?: string;
   text: string;
   atMe: boolean;
   mentionedName: boolean;
@@ -71,7 +76,7 @@ export type Incoming = {
 /** 判定需要的会话信息。store 里的 Chat 结构上满足它，不需要继承或改造。 */
 export type ChatRef = {
   key: string;
-  kind: 'private' | 'group';
+  kind: 'private' | 'group' | 'app';
   id: string;
   /** 上次开口的时间戳，0 表示还没说过 */
   lastSpoke: number;

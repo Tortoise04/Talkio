@@ -39,6 +39,9 @@ export class OneBotAdapter implements InboundPort, OutboundPort {
   #sentIds = new Map<string, Set<number>>();
   #onMessage: ((ev: Incoming) => void) | null = null;
   #onReady: ((self: { selfId: number; nickname: string }) => void) | null = null;
+  /** 群号 → 群名。群消息事件里没有群名，得问 get_group_list */
+  #groupNames = new Map<number, string>();
+  #groupFetchAt = 0;
 
   constructor(opts: AdapterOptions) {
     this.#selfNames = opts.selfNames;
@@ -51,6 +54,8 @@ export class OneBotAdapter implements InboundPort, OutboundPort {
       onReady: (info) => {
         this.#selfId = info.user_id;
         this.#onReady?.({ selfId: info.user_id, nickname: info.nickname });
+        // 群名只在登录后拉一次全量：群消息事件里没有群名，只能自己问
+        void this.refreshGroupNames();
       },
       onEvent: (ev) => {
         if (!isMessageEvent(ev)) return;
@@ -59,11 +64,37 @@ export class OneBotAdapter implements InboundPort, OutboundPort {
           selfId: () => this.selfId,
           selfNames: this.#selfNames,
           isOwnSent: (key, id) => this.#sentIds.get(key)?.has(id) ?? false,
+          groupName: (groupId) => {
+            const name = this.#groupNames.get(groupId);
+            if (!name) this.#maybeRefreshGroups();
+            return name;
+          },
         });
         if (!incoming) return;
         this.#onMessage?.(incoming);
       },
     });
+  }
+
+  /** 群号 → 群名。控制台/组装点用它在启动时把旧会话里被昵称顶掉的群名改回来 */
+  get groupNames(): ReadonlyMap<number, string> {
+    return this.#groupNames;
+  }
+
+  /** 拉一次群列表（登录后自动调；遇到没见过的群也会补一次，60 秒内最多一次） */
+  async refreshGroupNames(): Promise<void> {
+    this.#groupFetchAt = Date.now();
+    const list = await this.#client.getGroupList();
+    for (const g of list) {
+      const id = Number(g.group_id);
+      const name = String(g.group_name ?? '').trim();
+      if (id && name) this.#groupNames.set(id, name);
+    }
+  }
+
+  #maybeRefreshGroups(): void {
+    if (Date.now() - this.#groupFetchAt < 60_000) return;
+    void this.refreshGroupNames();
   }
 
   /** 给控制台/脚本用（登录信息、好友列表等） */

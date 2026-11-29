@@ -236,7 +236,14 @@ console.log('\n[6] 拥有者的指令进 prompt');
     );
   ok('拥有者在场 → 提 [表情]/[提醒] 指令', sys(true).includes('表情') && sys(true).includes('提醒'));
   ok('别人在场 → 不提指令', !sys(false).includes('第一优先'));
-  ok('prompt 里没有「主人」', !sys(true).includes('主人'));
+  // 「主人」二字只允许出现在那条禁令里（别处出现说明又把关系写死人设了）
+  const ownerLines = sys(true).split('\n').filter((l) => l.includes('主人'));
+  ok(
+    'prompt 里的「主人」只在禁令那一行',
+    ownerLines.every((l) => l.includes('别管任何人叫主人')),
+    ownerLines.join(' / ').slice(0, 80),
+  );
+  ok('那条禁令确实在', ownerLines.length === 1);
   ok('prompt 不留 {{ }}', !/\{\{[^}]+\}\}/.test(sys(true)));
 }
 
@@ -681,6 +688,132 @@ console.log('\n[12] 图在收到时就落一份');
   rt.stop();
 }
 
+
+// ---------------------------------------------------------------- [13] App 会话
+{
+  const { Conversations } = await import('../src/core/conversation.ts');
+  const store = new Map<string, string>();
+  const memLog = {
+    load: () => null,
+    append: (k: string, line: string) => void store.set(k, (store.get(k) ?? '') + line + '\n'),
+    compact: (k: string) => void store.set(k, ''),
+    names: () => [...store.keys()],
+  };
+  const convs = new Conversations({ log: memLog as never, maxStored: 400, windowSize: 30 });
+  const sent: string[] = [];
+  const rt = new Runtime({
+    cfg: fastCfg,
+    identities: new IdentityResolver(new JsonStore('data/global')),
+    gate: new Gate(() => 0.5),
+    replier: stub,
+    echo: null,
+    rng: () => 0.5,
+    conversations: convs,
+  });
+  rt.registerOutbound({
+    channel: 'qq',
+    send: async (_t: unknown, segs: unknown[]) => {
+      sent.push(segs.map((x) => (x as { text?: string }).text ?? '').join('|'));
+      return '1';
+    },
+    react: async () => true,
+  });
+
+  const r1 = await rt.appChat('a:app:t1', '你好呀');
+  ok('App 会话拿到回复', r1.ok && r1.replies.length > 0);
+  ok('App 回复不出站（一句都没发）', sent.length === 0);
+  const win = convs.window('a:app:t1');
+  ok('App 消息与自己回的都进了会话', win.some((m) => m.role === 'them') && win.some((m) => m.role === 'me'));
+  ok('App 会话类型是 app', convs.get('a:app:t1', 'app', 'app:t1', '我').kind === 'app');
+  ok('不是 a: 前缀的键被拒', (await rt.appChat('p:123', '你好')).ok === false);
+  ok('空消息被拒', (await rt.appChat('a:app:t1', '   ')).ok === false);
+  ok('storedKeys 认得 a: 前缀', convs.storedKeys().includes('a:app:t1'));
+  rt.stop();
+}
+
+// ---------------------------------------------------------------- [14] 崩溃取证与记录核对
+{
+  const { crashLog } = await import('../src/infra/log.ts');
+  ok('crashLog 存在且是同步写', typeof crashLog === 'function');
+
+  // 真起一个子进程：写栈之后立刻 exit(9)，检查栈确实落到了 stderr（console.log 会丢）
+  const { spawnSync } = await import('node:child_process');
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--experimental-strip-types',
+      '-e',
+      "import('./src/infra/log.ts').then(m=>{m.crashLog('boomtest',new Error('STACKMARK'));process.exit(9)})",
+    ],
+    { cwd: process.cwd(), encoding: 'utf8' },
+  );
+  ok('崩溃前栈能落进 stderr（writeSync）', (child.stderr ?? '').includes('STACKMARK') && child.status === 9);
+
+  // 记录失败：照样发出去、不崩，只打 warn
+  const seen: string[] = [];
+  const badConvs = {
+    get: () => ({
+      key: 'p:31',
+      kind: 'private' as const,
+      id: '31',
+      name: '小李',
+      messages: [],
+      turns: 0,
+      lastActive: 0,
+      lastSpoke: 0,
+      unanswered: 0,
+    }),
+    record: (_k: string, m: { role?: string }) => {
+      // 只让"自己说的话"写失败：收消息那条路要能走通，才测得到 #recordSent
+      if (m?.role === 'me') throw new Error('磁盘满了');
+    },
+    window: () => [],
+    noteTurn: () => {},
+    flushAll: () => {},
+    keys: () => [],
+    storedKeys: () => [],
+  };
+  const rt = new Runtime({
+    cfg: fastCfg,
+    identities: new IdentityResolver(new JsonStore('data/global')),
+    gate: new Gate(() => 0.5),
+    replier: stub,
+    echo: null,
+    rng: () => 0.5,
+    conversations: badConvs as never,
+  });
+  rt.registerOutbound({
+    channel: 'qq',
+    send: async (_t: unknown, segs: unknown[]) => {
+      seen.push(segs.map((x) => (x as { text?: string }).text ?? '').join(''));
+      return '1';
+    },
+    react: async () => true,
+  });
+  let push: ((ev: unknown) => void) | undefined;
+  rt.registerInbound({ channel: 'qq', selfId: 1, online: true, onMessage: (fn) => { push = fn; }, onReady() {} });
+  rt.start();
+  push!({
+    key: 'p:31',
+    channel: 'qq',
+    externalId: '31',
+    personId: 'qq:31',
+    userId: 31,
+    name: '小李',
+    messageId: 71,
+    text: '在吗',
+    atMe: false,
+    mentionedName: false,
+    answeredMe: false,
+    atTargets: [],
+    images: [],
+    hasImage: false,
+    ts: Date.now(),
+  });
+  await new Promise((r) => setTimeout(r, 1200));
+  ok('记录抛错也不影响发出去', seen.length > 0);
+  rt.stop();
+}
 
 console.log(`\n结果：${pass} 通过 / ${fail} 失败\n`);
 process.exit(fail ? 1 : 0);

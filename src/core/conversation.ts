@@ -8,14 +8,17 @@
  *   - `maxStored`（400）落盘保留多少条。只为一件事：重启后 history 还在
  *   - `windowSize`（30）    进 prompt 时取多少条。多一条都是噪声
  *
- * 写盘用防抖整文件重写（默认 1500ms）。群多的时候这是主要 IO，
- * 不要改成"每条一写"。
+ * 写盘是**追加一行**，不是整份重写（2026-11-29 改）：
+ *   以前每来一条消息把 400 条整个序列化写回去 —— 新增 176 字节，重写 70 KB，
+ *   群里热闹时一小时能写掉 170 MB，同步软件还要跟着搬整份文件。
+ *   现在一条消息追加一行，行数涨到 2×maxStored 时整理一次。
+ *   落盘由注入的 `ConversationLog` 决定 —— core 不碰 fs（依赖方向检查会拦）。
  */
 
-import type { KeyValueStore } from './ports.ts';
+import type { ConversationLog, ConvLoaded, ConvLine } from './ports.ts';
 import type { StoredMsg } from './prompt/types.ts';
 
-export type ChatKind = 'private' | 'group';
+export type ChatKind = 'private' | 'group' | 'app';
 
 export type Conversation = {
   key: string;
@@ -32,41 +35,55 @@ export type Conversation = {
 };
 
 export type ConversationOptions = {
-  store: KeyValueStore;
+  log: ConversationLog;
   /** 落盘保留条数 */
   maxStored?: number;
   /** 进 prompt 的窗口 */
   windowSize?: number;
-  debounceMs?: number;
   now?: () => number;
-  /** 每次真的写盘后回调（日志/测试用） */
+  /** 每次整理（compact）后回调，日志/测试用 */
   onSave?: (key: string, messages: number) => void;
 };
 
-const DEFAULTS = { maxStored: 400, windowSize: 30, debounceMs: 1500 };
+const DEFAULTS = { maxStored: 400, windowSize: 30 };
+
+/** 追加多少条才整理一次：留一倍余量，整理频率是"每 400 条一次" */
+const COMPACT_FACTOR = 2;
 
 /** 文件名里的安全字符。`p:30001` 的冒号在 Windows 上是非法文件名字符 */
 function safeName(key: string): string {
   return key.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
+/** 内存里的会话 → 落盘用的形状 */
+function toLoaded(conv: Conversation): ConvLoaded {
+  return {
+    kind: conv.kind,
+    id: conv.id,
+    name: conv.name,
+    turns: conv.turns,
+    lastActive: conv.lastActive,
+    lastSpoke: conv.lastSpoke,
+    unanswered: conv.unanswered,
+    messages: conv.messages,
+  };
+}
+
 export class Conversations {
-  #store: KeyValueStore;
+  #log: ConversationLog;
   #max: number;
   #win: number;
-  #debounce: number;
   #now: () => number;
   #onSave?: (key: string, messages: number) => void;
 
   #cache = new Map<string, Conversation>();
-  #timers = new Map<string, NodeJS.Timeout>();
-  #dirty = new Set<string>();
+  /** 每个会话自上次整理以来追加了多少条消息行 */
+  #lines = new Map<string, number>();
 
   constructor(opts: ConversationOptions) {
-    this.#store = opts.store;
+    this.#log = opts.log;
     this.#max = opts.maxStored ?? DEFAULTS.maxStored;
     this.#win = opts.windowSize ?? DEFAULTS.windowSize;
-    this.#debounce = opts.debounceMs ?? DEFAULTS.debounceMs;
     this.#now = opts.now ?? (() => Date.now());
     this.#onSave = opts.onSave;
   }
@@ -86,12 +103,23 @@ export class Conversations {
       if (name && hit.name !== name) hit.name = name;
       return hit;
     }
-    const loaded = this.#store.read<Conversation>(safeName(key));
+    const loaded = this.#log.load(safeName(key));
     const conv: Conversation = loaded
-      ? { ...loaded, key, kind, id, name: name || loaded.name }
+      ? {
+          key,
+          kind: loaded.kind === 'group' ? 'group' : kind,
+          id: loaded.id || id,
+          name: name || loaded.name,
+          messages: Array.isArray(loaded.messages) ? loaded.messages : [],
+          turns: loaded.turns ?? 0,
+          lastActive: loaded.lastActive ?? 0,
+          lastSpoke: loaded.lastSpoke ?? 0,
+          unanswered: loaded.unanswered ?? 0,
+        }
       : { key, kind, id, name, messages: [], turns: 0, lastActive: 0, lastSpoke: 0, unanswered: 0 };
-    // 文件可能被手改过，结构兜一下
-    if (!Array.isArray(conv.messages)) conv.messages = [];
+    // 追加式落盘里，上次整理之后新加的那些可能让条数超过上限，这里收一次
+    if (conv.messages.length > this.#max) conv.messages.splice(0, conv.messages.length - this.#max);
+    this.#lines.set(key, conv.messages.length);
     this.#cache.set(key, conv);
     return conv;
   }
@@ -103,7 +131,9 @@ export class Conversations {
     conv.messages = [];
     conv.turns = 0;
     conv.unanswered = 0;
-    this.flush(key);
+    this.#log.compact(safeName(key), toLoaded(conv));
+    this.#lines.set(key, 0);
+    this.#onSave?.(key, 0);
   }
 
   /** 追加一条消息。`spoke` 表示这条是"我"发的 */
@@ -114,7 +144,17 @@ export class Conversations {
     if (conv.messages.length > this.#max) conv.messages.splice(0, conv.messages.length - this.#max);
     conv.lastActive = msg.ts;
     if (msg.role === 'me') conv.lastSpoke = msg.ts;
-    this.#touch(key);
+
+    const safe = safeName(key);
+    this.#log.append(safe, { t: 'msg', v: msg } satisfies ConvLine);
+
+    const written = (this.#lines.get(key) ?? 0) + 1;
+    this.#lines.set(key, written);
+    if (written > this.#max * COMPACT_FACTOR) {
+      this.#log.compact(safe, toLoaded(conv));
+      this.#lines.set(key, conv.messages.length);
+      this.#onSave?.(key, conv.messages.length);
+    }
     return conv;
   }
 
@@ -131,7 +171,8 @@ export class Conversations {
     if (!conv) return;
     conv.turns += 1;
     conv.unanswered = replied ? 0 : conv.unanswered + 1;
-    this.#touch(key);
+    // 元信息也追加一行，不重写文件：这条只有一百多字节
+    this.#log.append(safeName(key), { t: 'meta', v: toLoaded(conv) } satisfies ConvLine);
   }
 
   /**
@@ -143,9 +184,9 @@ export class Conversations {
    */
   storedKeys(): string[] {
     const keys = new Set(this.#cache.keys());
-    for (const name of this.#store.names?.() ?? []) {
+    for (const name of this.#log.names()) {
       const key = name.replace(/^([a-z]+)_/, '$1:');
-      if (key.startsWith('g:') || key.startsWith('p:')) keys.add(key);
+      if (key.startsWith('g:') || key.startsWith('p:') || key.startsWith('a:')) keys.add(key);
     }
     return [...keys];
   }
@@ -155,34 +196,20 @@ export class Conversations {
     return [...this.#cache.keys()];
   }
 
-  #touch(key: string): void {
-    this.#dirty.add(key);
-    if (this.#timers.has(key)) return;
-    const t = setTimeout(() => {
-      this.#timers.delete(key);
-      this.flush(key);
-    }, this.#debounce);
-    // 别让一个待写盘把进程钉住
-    t.unref?.();
-    this.#timers.set(key, t);
-  }
+  /**
+   * 已经没有"待写盘"这回事了 —— 每条消息到达时就落地。
+   * 这几个方法留着是为了调用方不用改（关进程、测试、控制台）。
+   */
+  flush(_key: string): void {}
 
-  flush(key: string): void {
-    if (!this.#dirty.has(key)) return;
+  /** 关进程前调一次。现在没有缓冲，留着只为不打断调用方 */
+  flushAll(): void {}
+
+  /** 测试用：立刻整理一次（把追加的行收成干净快照） */
+  persistNow(key: string): void {
     const conv = this.#cache.get(key);
     if (!conv) return;
-    this.#store.write(safeName(key), conv);
-    this.#dirty.delete(key);
-    this.#onSave?.(key, conv.messages.length);
-  }
-
-  /** 关进程前调一次，否则最后 1.5 秒的消息会丢 */
-  flushAll(): void {
-    for (const key of [...this.#dirty]) this.flush(key);
-  }
-
-  /** 测试用：立刻写、不等防抖 */
-  persistNow(key: string): void {
-    this.flush(key);
+    this.#log.compact(safeName(key), toLoaded(conv));
+    this.#lines.set(key, conv.messages.length);
   }
 }

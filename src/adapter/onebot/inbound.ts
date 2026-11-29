@@ -19,6 +19,8 @@ export type InboundDeps = {
   selfNames: () => string[];
   /** 这条消息引用的 id 是不是我自己发过的 */
   isOwnSent: (key: string, id: number) => boolean;
+  /** 群号 → 群名。适配器缓存着，没缓存到就返回 undefined（宁可不改名，也不要拿说话人的昵称顶上去） */
+  groupName?: (groupId: number) => string | undefined;
 };
 
 /** 翻译一条消息。返回 null 表示这条不归我们管（自己的消息、非私聊/群聊、空消息）。 */
@@ -62,6 +64,7 @@ export function toIncoming(ev: MessageEvent, deps: InboundDeps): Incoming | null
     messageId: Number(ev.message_id),
     userId: Number(ev.user_id),
     name: senderName,
+    chatName: kind === 'group' ? deps.groupName?.(Number(ev.group_id)) : undefined,
     text: displayText,
     atMe,
     mentionedName,

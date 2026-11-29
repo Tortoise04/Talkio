@@ -5,10 +5,13 @@
  * core/ 里没有任何一行知道 QQ 的存在（由 tools/check-layers.mjs 强制）。
  */
 
-import { CONV_DIR, GLOBAL_DIR, MEM_DIR, TENANT_ID, loadConfig } from './infra/config.ts';
-import { log } from './infra/log.ts';
+import { CONV_DIR, GLOBAL_DIR, MEM_DIR, ROOT, TENANT_ID, loadConfig } from './infra/config.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { crashLog, log } from './infra/log.ts';
 import { TENANT_DIR } from './infra/config.ts';
 import { JsonStore } from './infra/persist.ts';
+import { AppendLog } from './infra/append-log.ts';
 import { append as archiveAppend } from './infra/archive.ts';
 import { availableTags, createStickerSink, pickSticker, stickerPath } from './infra/stickers.ts';
 import { createVision, tagSticker } from './infra/vision.ts';
@@ -39,10 +42,13 @@ const owners = new Owners(new JsonStore(TENANT_DIR));
 // 认领码：全新部署时用来定主（谁拿码发 /认领，谁就是主人）
 const claimCodes = new ClaimCodes(new JsonStore(GLOBAL_DIR));
 const conversations = new Conversations({
-  store: new JsonStore(CONV_DIR),
+  // 追加一行，不整份重写；行数涨到 2×maxStored 时整理一次
+  log: new AppendLog({
+    dir: CONV_DIR,
+    onCompact: (key, n) => log.think(`会话整理：${key}（${n} 条）`),
+  }),
   maxStored: cfg.behavior.memory.maxStoredMessages,
   windowSize: cfg.behavior.memory.window,
-  onSave: (key, n) => log.think(`会话已落盘：${key}（${n} 条）`),
 });
 // ── 记忆 ──
 // L1/L2 走注入的 KeyValueStore（core 不碰 fs），落 data/tenants/<id>/memory/
@@ -138,6 +144,15 @@ const adapter = new OneBotAdapter({
 adapter.onReady((self) => {
   selfName = self.nickname;
   log.ok(`登录账号：${self.nickname}（${self.selfId}）`);
+  // 旧数据里群名被说话人的昵称顶掉过（M4c-15 之前的老毛病），登录后按群列表校一遍
+  void adapter.refreshGroupNames().then(() => {
+    let fixed = 0;
+    for (const [id, name] of adapter.groupNames) {
+      const before = conversations.get(`g:${id}`, 'group', String(id), name).name;
+      if (before === name) fixed += 1;
+    }
+    if (fixed) log.ok(`群名已按群列表校对：${fixed} 个`);
+  });
 });
 
 runtime.registerInbound(adapter);
@@ -158,6 +173,33 @@ promiseTick.unref?.();
 
 // 控制台：手机/浏览器打开看状态、改人格、看它记住了什么、手动说一句
 const startedAt = Date.now();
+// 重启 = 让守护进程重拉：只有 supervisor.pid 正好是当前父进程才算"有人在看着"，
+// 否则退出就真的没人拉起来了，宁可在按钮上就拒掉
+const SUPERVISOR_PID = path.join(ROOT, '.tmp', 'supervisor.pid');
+function supervisorOwning(): boolean {
+  try {
+    const pid = Number(fs.readFileSync(SUPERVISOR_PID, 'utf8').trim());
+    return Number.isFinite(pid) && pid > 0 && pid === process.ppid;
+  } catch {
+    return false;
+  }
+}
+const restartDeps = {
+  get canRestart(): boolean {
+    return supervisorOwning();
+  },
+  run(): { ok: boolean; error?: string } {
+    if (!supervisorOwning()) {
+      return { ok: false, error: '没有守护进程在看着（不是 npm start / supervisor 起的），重启会直接停掉，没东西拉它回来' };
+    }
+    log.ok('控制台要求重启：先断开协议端，再 exit(75) 交给守护进程');
+    adapter.close();
+    runtime.stop();
+    setTimeout(() => process.exit(75), 400);
+    return { ok: true };
+  },
+};
+
 if (cfg.console.enabled) {
   startConsole({
     cfg,
@@ -172,6 +214,8 @@ if (cfg.console.enabled) {
     tenant: TENANT_ID,
     selfName: () => selfName,
     startedAt,
+    adapter,
+    restart: restartDeps,
   }).on('error', (err: Error) => log.error(`控制台起不来：${err.message}`));
 }
 
@@ -181,6 +225,28 @@ log.info(
     `｜dryRun=${cfg.debug.dryRun}`,
 );
 if (cfg.debug.dryRun) log.info('dryRun 开着：只判定、打日志，不真的发消息。要真发把 config.json 的 debug.dryRun 改成 false');
+
+// ── 崩溃取证 ───────────────────────────────────────────────────────────────
+// 之前日志里出现过 7 次「小号挂了（code=1）」却没有一个字的栈：console 写的是管道，
+// 进程直接死的时候缓冲区还没刷出来。这里三个钩子都走 writeSync，死之前一定落盘。
+const bootedAt = Date.now();
+process.on('uncaughtException', (err) => {
+  crashLog('uncaughtException', err, `跑了 ${Math.round((Date.now() - bootedAt) / 1000)}s`);
+  try {
+    adapter.close();
+    runtime.stop();
+  } catch {
+    // 收尾本身也可能失败，别把它变成第二个异常
+  }
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  // Node 22 默认把未处理的 rejection 当致命错误；这里先记下来，再让它按默认走
+  crashLog('unhandledRejection', reason, `跑了 ${Math.round((Date.now() - bootedAt) / 1000)}s`);
+});
+process.on('exit', (code) => {
+  crashLog(`exit code=${code}`, undefined, `跑了 ${Math.round((Date.now() - bootedAt) / 1000)}s｜pid ${process.pid}`);
+});
 
 adapter.connect();
 

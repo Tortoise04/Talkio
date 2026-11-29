@@ -17,6 +17,9 @@ old-sessions/
 # 运行时数据（人设、记忆、表情、语音、收件箱）
 data/
 
+# 会话滚动上下文（含 bot 自己的发言，等同聊天记录，不入库）
+logs/
+
 # 协议端 NapCat（含 QQ 登录态）
 napcat/
 

@@ -12,7 +12,7 @@
     "dev": "node --watch src/index.ts",
     "setup:napcat": "node scripts/setup-napcat.mjs",
     "mock": "node scripts/mock-onebot.mjs",
-    "check": "tsc --noEmit && node tools/check-layers.mjs && node tools/check-persona.mjs && node tools/test-memory.mjs && node tools/test-reply.mjs",
+    "check": "tsc --noEmit && node tools/check-layers.mjs && node tools/check-persona.mjs && node tools/test-memory.mjs && node tools/test-reply.mjs && node tools/test-convlog.mjs",
     "layers": "node tools/check-layers.mjs",
     "replay:gate": "node tools/replay-gate.mjs",
     "status": "node scripts/status.mjs",
@@ -32,7 +32,9 @@
     "test:memory": "node tools/test-memory.mjs",
     "check:reply": "node tools/test-reply.mjs",
     "eval:tone": "node tools/eval-memory-tone.mjs",
-    "claim": "node scripts/claim.mjs"
+    "claim": "node scripts/claim.mjs",
+    "migrate:conv": "node tools/migrate-conversations.mjs",
+    "check:convlog": "node tools/test-convlog.mjs"
   },
   "dependencies": {
     "sharp": "^0.35.5",

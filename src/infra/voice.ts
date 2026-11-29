@@ -143,7 +143,7 @@ export function voiceUsageToday(): number {
 export type GateInput = {
   /** 对方刚发来的话（拿来找情绪词 / 找「发语音」这种命令） */
   incoming: string;
-  kind: 'private' | 'group';
+  kind: 'private' | 'group' | 'app';
   /** 发消息的人是不是主人。配了 ownerOnly 时不是主人就一律不发 */
   isOwner?: boolean;
   now?: Date;

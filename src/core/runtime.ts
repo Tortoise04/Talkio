@@ -93,15 +93,23 @@ export type RuntimeOptions = {
    * `must` 判"这轮是不是非出声不可"（对方点名要语音），决策和合成都在 infra。
    */
   voice?: {
-    speak: (text: string, ctx: { kind: 'private' | 'group'; isOwner: boolean }) => Promise<string | null>;
-    must: (incoming: string, ctx: { kind: 'private' | 'group'; isOwner: boolean }) => boolean;
+    speak: (text: string, ctx: { kind: 'private' | 'group' | 'app'; isOwner: boolean }) => Promise<string | null>;
+    must: (incoming: string, ctx: { kind: 'private' | 'group' | 'app'; isOwner: boolean }) => boolean;
   };
 };
 
 type ChatState = ChatRef & { name: string };
 
-function kindOf(key: string): 'private' | 'group' {
+function kindOf(key: string): 'private' | 'group' | 'app' {
   return key.startsWith('g:') ? 'group' : 'private';
+}
+
+/**
+ * 会话名。群聊必须用群名，拿不到就传空串（`Conversations.get()` 只在不空时才改名）——
+ * 传说话人的昵称会把群名顶掉，这也是"群名一会儿一个样"的成因。
+ */
+function chatNameOf(ev: Incoming): string {
+  return kindOf(ev.key) === 'group' ? (ev.chatName ?? '') : ev.name;
 }
 
 export class Runtime {
@@ -135,6 +143,8 @@ export class Runtime {
   #chats = new Map<string, ChatState>();
   #bursts = new Map<string, { queue: Incoming[]; timer: NodeJS.Timeout | null }>();
   #running = false;
+  /** 控制台的「暂停回复」：照收照记照归档，只是不回 */
+  #paused = false;
 
   constructor(opts: RuntimeOptions) {
     this.#cfg = opts.cfg;
@@ -219,6 +229,20 @@ export class Runtime {
     return this.#running;
   }
 
+  get paused(): boolean {
+    return this.#paused;
+  }
+
+  /**
+   * 暂停回复。消息照收、照记、照进归档 —— 只是不再进模型、不再开口。
+   * 跟「停止」的区别：停止是断开协议端连接，连消息都收不到。
+   */
+  setPaused(v: boolean): void {
+    if (this.#paused === v) return;
+    this.#paused = v;
+    log.ok(v ? '已暂停回复：消息照记，只是不回' : '已恢复回复');
+  }
+
   /** 会话状态（冷却、静音之类都挂在它上面） */
   chatOf(key: string, kind: ChatRef['kind'], id: string, name: string): ChatState {
     let chat = this.#chats.get(key);
@@ -237,7 +261,9 @@ export class Runtime {
     ev.personId = this.#identities.resolve(ev.channel, ev.externalId);
 
     // 先记下来再判定：不回的也要留，否则"他没回我"这类判断永远缺料
-    this.#conversations?.get(ev.key, kindOf(ev.key), ev.key.slice(2), ev.name);
+    // 会话名：私聊用对方昵称，群聊只能用群名 —— 传说话人的名字会把群名顶掉
+    const kind = kindOf(ev.key);
+    this.#conversations?.get(ev.key, kind, ev.key.slice(2), chatNameOf(ev));
     this.#proactive.touched(ev.key);
     this.#conversations?.record(ev.key, {
       role: 'them',
@@ -259,6 +285,7 @@ export class Runtime {
 
     // 编故事：他点它才演 —— `/编故事 猫` 或「给我根据猫写一个恐怖故事」都算点。
     // 放在命令判断之前：`/编故事` 不只是"一条命令"，它要真去生成。
+    if (this.#paused) return;
     if (this.#isOwner(ev)) {
       const story = parseStoryRequest(ev.text);
       if (story) {
@@ -711,6 +738,98 @@ export class Runtime {
     }
   }
 
+  /**
+   * App 渠道：手机 App 里发来的一句话。
+   *
+   * 和 QQ 的差别只在出口 —— 回复只入库、不出站，App 自己轮询 /api/history 取。
+   * 会话键是 `a:<personId>`：同一个人的 QQ 与 App 是两份对话、**一份记忆**
+   * （记忆挂在 personId 上，不挂在会话上）。
+   */
+  async appChat(
+    key: string,
+    text: string,
+  ): Promise<{ ok: boolean; replies: string[]; reason?: string }> {
+    if (!key.startsWith('a:')) return { ok: false, replies: [], reason: 'key 要是 a:<personId>' };
+    const body = text.trim();
+    if (!body) return { ok: false, replies: [], reason: '空消息' };
+    const replier = this.#replier;
+    if (!replier) return { ok: false, replies: [], reason: '没配模型（llm.apiKey 为空）' };
+
+    const personId = key.slice(2);
+    const now = this.#now();
+    const conv = this.#conversations?.get(key, 'app', personId, '我');
+    // App 里没有"群里谁在说话"，atMe 恒真 —— 这条就是冲我说的
+    const ev: Incoming = {
+      key,
+      channel: 'app',
+      externalId: personId,
+      personId,
+      messageId: 0,
+      userId: 0,
+      name: '我',
+      text: body,
+      atMe: true,
+      mentionedName: false,
+      answeredMe: false,
+      ts: now,
+      images: [],
+    };
+    this.#conversations?.record(key, { role: 'them', name: '我', text: body, ts: now });
+    this.#archive?.append(key, { ts: now, userId: 0, name: '我', text: body });
+
+    const res = await replier.compose({
+      ev,
+      kind: 'app',
+      chatName: conv?.name || '我',
+      history: this.#conversations?.window(key) ?? [],
+      isOwner: this.#isOwner(ev),
+      ownerHere: this.#isOwner(ev),
+      selfName: this.#selfName(ev),
+      isNight: this.#isNight(),
+      burst: 1,
+      forceRole: 'replied',
+    });
+
+    if (!res.text) {
+      this.#conversations?.noteTurn(key, false);
+      log.think(`App：模型没说话（注入记忆 ${res.memoryChars} 字符）→ ${key}`);
+      return { ok: true, replies: [] };
+    }
+    const bubbles = res.bubbles.length ? res.bubbles : [res.text];
+    for (const b of bubbles) {
+      this.#conversations?.record(key, {
+        role: 'me',
+        name: conv?.name || '我',
+        text: b,
+        ts: this.#now(),
+      });
+    }
+    this.#conversations?.noteTurn(key, true);
+    if (conv) this.#remember(ev, conv, true);
+    log.info(`App：${bubbles.length} 条｜注入记忆 ${res.memoryChars} 字符 → ${key}`);
+    return { ok: true, replies: bubbles };
+  }
+
+  /**
+   * 发出去了就立刻写进会话，写完当场核对一遍。
+   *
+   * 之前踩过的坑：第三条气泡发出去、记录还在防抖队列里，进程就崩了 ——
+   * 复读的时候鱼自己看不见那半句，用户看到的是"它明明说过"。
+   * 现在写一条落一条（AppendLog 直接 appendFileSync），写失败或核对不上就打 warn，
+   * 下次再丢能在日志里当场看见，而不是靠人去翻聊天记录。
+   */
+  #recordSent(key: string, name: string, text: string): void {
+    try {
+      this.#conversations?.record(key, { role: 'me', name, text, ts: this.#now() });
+    } catch (err) {
+      log.warn(`发出去了但记录失败：${key}｜${(err as Error).message}`);
+      return;
+    }
+    const win = this.#conversations?.window(key) ?? [];
+    const hit = win.some((m) => m.role === 'me' && m.text === text);
+    if (!hit) log.warn(`发出去了但没进记录：${key}「${text.slice(0, 24)}」`);
+  }
+
   async #say(
     ev: Incoming,
     chat: ChatState,
@@ -807,24 +926,14 @@ export class Runtime {
       segs.push({ type: 'text', text: bubbles[i]! });
       await out.send(target, segs);
       chat.lastSpoke = this.#now();
-      this.#conversations?.record(ev.key, {
-        role: 'me',
-        name: chat.name,
-        text: bubbles[i]!,
-        ts: this.#now(),
-      });
+      this.#recordSent(ev.key, chat.name, bubbles[i]!);
       if (i < bubbles.length - 1) await sleep(gapDelay(this.#cfg, this.#rng));
     }
 
     if (voiceFile) {
       await out.send(target, [{ type: 'voice', file: voiceFile }]);
       log.think(`发了条语音：${voiceFile}`);
-      this.#conversations?.record(ev.key, {
-        role: 'me',
-        name: chat.name,
-        text: '[语音]',
-        ts: this.#now(),
-      });
+      this.#recordSent(ev.key, chat.name, '[语音]');
     }
 
     // 表情单独一条。挑不到就不发 —— 空图会让整条消息发不出去
@@ -845,7 +954,7 @@ export class Runtime {
   async #tellStory(ev: Incoming, req: StoryRequest): Promise<void> {
     const out = this.#outbound.get(ev.channel);
     if (!out || !this.#replier) return;
-    const chat = this.#conversations?.get(ev.key, kindOf(ev.key), ev.key.slice(2), ev.name) ?? this.chatOf(ev.key, kindOf(ev.key), ev.key.slice(2), ev.name);
+    const chat = this.#conversations?.get(ev.key, kindOf(ev.key), ev.key.slice(2), chatNameOf(ev)) ?? this.chatOf(ev.key, kindOf(ev.key), ev.key.slice(2), chatNameOf(ev));
     const target: ReplyTarget = { channel: ev.channel, chatKey: ev.key };
     log.think(`他要听故事${req.topic ? `：${req.topic}` : '（题材随意）'}${req.style ? `，要${req.style}的` : ''}`);
 

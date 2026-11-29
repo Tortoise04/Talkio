@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+
 const COLORS: Record<string, string> = {
   dim: '\x1b[2m',
   red: '\x1b[31m',
@@ -19,6 +21,31 @@ function stamp(): string {
   const d = new Date();
   const p = (n: number, w = 2) => String(n).padStart(w, '0');
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+}
+
+/**
+ * 崩溃取证：直接 `writeSync(2)`，**别用 console.log**。
+ *
+ * console 写的是管道，进程直接死的时候缓冲区还没刷出来 —— 日志里就会出现
+ * "code=1 但一个字的栈都没有"。这里同步写，死之前一定落盘。
+ */
+export function crashLog(kind: string, err?: unknown, extra?: string): void {
+  const head = `${stamp()} [崩溃取证] ${kind}${extra ? `｜${extra}` : ''}`;
+  let detail = '';
+  if (err instanceof Error) {
+    detail = err.stack || `${err.name}: ${err.message}`;
+  } else if (err !== undefined) {
+    try {
+      detail = typeof err === 'string' ? err : JSON.stringify(err);
+    } catch {
+      detail = String(err);
+    }
+  }
+  try {
+    fs.writeSync(2, detail ? `${head}\n${detail}\n` : `${head}\n`);
+  } catch {
+    // 连 stderr 都写不了就真没办法了
+  }
 }
 
 export const log = {

@@ -10,6 +10,7 @@
 
 import type { LlmPort, StickerSink, VisionPort } from './ports.ts';
 import type { Incoming, ReplyTarget } from './types.ts';
+import type { ChatKind } from './conversation.ts';
 import type { PromptInput, StoredMsg } from './prompt/types.ts';
 import type { Config } from '../infra/config.ts';
 import type { Curator } from './memory/curator.ts';
@@ -26,7 +27,7 @@ import { storyRules } from './story.ts';
 export type ReplyRole = RecallRole;
 
 /** 这一轮算什么姿态。群聊里没点到我就是 bystander —— 一条事实都不带 */
-export function roleOf(ev: Incoming, kind: 'private' | 'group'): ReplyRole {
+export function roleOf(ev: Incoming, kind: ChatKind): ReplyRole {
   if (ev.atMe) return 'at';
   if (ev.answeredMe) return 'replied';
   if (ev.mentionedName) return 'named';
@@ -56,7 +57,7 @@ export type ReplierOptions = {
 
 export type ComposeInput = {
   ev: Incoming;
-  kind: 'private' | 'group';
+  kind: ChatKind;
   chatName: string;
   /** 会话窗口（已按 window 截好的） */
   history: StoredMsg[];
@@ -324,7 +325,7 @@ export class Replier {
    */
   async composeStory(input: {
     ev: Incoming;
-    kind: 'private' | 'group';
+    kind: 'private' | 'group' | 'app';
     chatName: string;
     history: StoredMsg[];
     selfName: string;

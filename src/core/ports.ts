@@ -6,6 +6,7 @@
  */
 
 import type { ChannelId, Incoming, MediaRef, Outgoing, ReplyTarget } from './types.ts';
+import type { StoredMsg } from './prompt/types.ts';
 
 /** 入口：任何渠道把消息翻译成 Incoming 后推给 core */
 export interface InboundPort {
@@ -92,3 +93,37 @@ export type VisionRead = {
 export interface StickerSink {
   save(input: { key: string; tag?: string }): Promise<{ tag: string; file: string } | null>;
 }
+
+/**
+ * 会话缓冲的落盘端口。
+ *
+ * 为什么不是 KeyValueStore：会话是**只会往后长**的数据，整份写回去等于
+ * 每来一条消息重写 400 条（实测 70 KB → 176 字节的写放大）。
+ * 这里只给"追加一行"和"偶尔整理一次"两个动作。
+ */
+export type ConvMeta = {
+  kind: string;
+  id: string;
+  name: string;
+  turns: number;
+  lastActive: number;
+  lastSpoke: number;
+  unanswered: number;
+};
+
+/** 一行日志：一条消息，或一次元信息更新 */
+export type ConvLine = { t: 'msg'; v: StoredMsg } | { t: 'meta'; v: ConvMeta };
+
+/** 读出来的完整会话 */
+export type ConvLoaded = ConvMeta & { messages: StoredMsg[] };
+
+export interface ConversationLog {
+  /** 没有这个会话返回 null */
+  load(safeKey: string): ConvLoaded | null;
+  /** 追加一行（同步落盘，不防抖） */
+  append(safeKey: string, line: ConvLine): void;
+  /** 整理：把整个会话重写成干净的若干行 */
+  compact(safeKey: string, conv: ConvLoaded): void;
+  names(): string[];
+}
+

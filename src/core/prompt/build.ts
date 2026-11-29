@@ -190,7 +190,7 @@ function situation(input: PromptInput): string {
   return lines.join('\n');
 }
 
-function transcript(history: StoredMsg[], selfName: string, kind: 'private' | 'group'): string {
+function transcript(history: StoredMsg[], selfName: string, kind: 'private' | 'group' | 'app'): string {
   void selfName;
   const lines: string[] = [];
   for (const m of history) {

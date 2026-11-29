@@ -12,7 +12,7 @@ export type ContentPart =
 
 export type LlmMessage = { role: 'system' | 'user' | 'assistant'; content: string | ContentPart[] };
 
-export type PromptChatKind = 'private' | 'group';
+export type PromptChatKind = 'private' | 'group' | 'app';
 
 /** 历史里的一条。与 store 的 StoredMessage 结构一致，这里是 core 的版本。 */
 export type StoredMsg = {
