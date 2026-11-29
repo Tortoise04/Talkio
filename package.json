@@ -1,5 +1,5 @@
 {
-  "name": "dyu",
+  "name": "talkio",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,9 @@
     "dev": "node --watch src/index.ts",
     "setup:napcat": "node scripts/setup-napcat.mjs",
     "mock": "node scripts/mock-onebot.mjs",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && node tools/check-layers.mjs && node tools/check-persona.mjs && node tools/test-memory.mjs && node tools/test-reply.mjs",
+    "layers": "node tools/check-layers.mjs",
+    "replay:gate": "node tools/replay-gate.mjs",
     "status": "node scripts/status.mjs",
     "stickers": "node scripts/get-stickers.mjs",
     "stickers:label": "node scripts/label-stickers.mjs",
@@ -22,7 +24,15 @@
     "autostart:remove": "node scripts/install-autostart.mjs --remove",
     "autostart:status": "node scripts/install-autostart.mjs --status",
     "doctor": "node scripts/doctor.mjs",
-    "voice:check": "node scripts/voice-check.mjs"
+    "voice:check": "node scripts/voice-check.mjs",
+    "replay:inbound": "node tools/replay-inbound.mjs",
+    "replay:archive": "node tools/replay-archive.mjs",
+    "lan": "node scripts/lan.mjs",
+    "check:persona": "node tools/check-persona.mjs",
+    "test:memory": "node tools/test-memory.mjs",
+    "check:reply": "node tools/test-reply.mjs",
+    "eval:tone": "node tools/eval-memory-tone.mjs",
+    "claim": "node scripts/claim.mjs"
   },
   "dependencies": {
     "sharp": "^0.35.5",

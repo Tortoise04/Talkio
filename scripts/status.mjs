@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** 体检：协议端通不通、QQ 在不在线、有多少好友和群。 */
-import { loadConfig } from '../src/config.ts';
-import { OneBotClient } from '../src/onebot/client.ts';
+import { loadConfig } from '../src/infra/config.ts';
+import { OneBotClient } from '../src/adapter/onebot/client.ts';
 
 const cfg = loadConfig();
 const c = new OneBotClient({ wsUrl: cfg.onebot.wsUrl, token: cfg.onebot.token });
@@ -39,7 +39,7 @@ if (failed) {
   process.exit(1);
 }
 if (status && status.online === false) {
-  console.log('  ✗ QQ 账号不在线：双击 login-qq.bat 重新扫码登录（Dyu 不用重启）\n');
+  console.log('  ✗ QQ 账号不在线：双击 login-qq.bat 重新扫码登录（Talkio 不用重启）\n');
   process.exit(1);
 }
 console.log(`  ✓ 一切正常，${login?.nickname ?? ''} 在线\n`);

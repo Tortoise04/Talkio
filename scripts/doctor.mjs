@@ -67,7 +67,7 @@ async function getJson(url, ms = 2500) {
 }
 
 async function main() {
-  console.log(`Dyu 体检  ${new Date().toLocaleString('zh-CN')}`);
+  console.log(`Talkio 体检  ${new Date().toLocaleString('zh-CN')}`);
   console.log(`目录  ${ROOT}`);
   console.log(
     `系统  ${os.type()} ${os.release()}  ${os.arch()}  ${os.cpus().length} 核 / ${(os.totalmem() / 2 ** 30).toFixed(1)} GB 内存`,
@@ -96,10 +96,18 @@ async function main() {
 
   section('② 模型配置');
   const env = readEnv();
-  const apiKey = String(env.LLM_API_KEY ?? '');
+  // 两处都认：.env 覆盖，config.json 是主配置（分发出去的用户多半只改 json）
+  const envKey = String(env.LLM_API_KEY ?? '');
+  let cfgKey = '';
+  try {
+    cfgKey = String(JSON.parse(fs.readFileSync(P('config.json'), 'utf8')).llm?.apiKey ?? '');
+  } catch {
+    /* 下面单独报 config.json 解析失败 */
+  }
+  const apiKey = envKey || cfgKey;
   const baseUrl = String(env.LLM_BASE_URL ?? '').trim();
-  if (!apiKey) bad('LLM_API_KEY 没配', '.env 里填上，或者用 config.json 的 llm.apiKey');
-  else ok('LLM_API_KEY', `${apiKey.slice(0, 6)}…${apiKey.slice(-4)}（${apiKey.length} 位）`);
+  if (!apiKey) bad('llm.apiKey 没配', 'config.json 的 llm.apiKey 填上（或在 .env 里写 LLM_API_KEY）');
+  else ok('llm.apiKey', `${apiKey.slice(0, 6)}…${apiKey.slice(-4)}（${apiKey.length} 位）${envKey ? ' 来自 .env' : ' 来自 config.json'}`);
   ok('LLM_BASE_URL', baseUrl || '（空，用 config.json 里的默认值）');
   ok('LLM_MODEL', String(env.LLM_MODEL ?? '（空，用 config.json 里的）'));
 
@@ -115,7 +123,7 @@ async function main() {
     if (!llm.apiKey && !apiKey) bad('没有任何地方配了 apiKey');
     if (llm.vision && !llm.vision.model) warn('llm.vision 空着', '看图走主模型；要本地打标就填本地 VLM');
     const con = cfg.console ?? {};
-    ok('控制台', `host=${con.host ?? '127.0.0.1'} port=${con.port ?? 8788}${con.token ? ' 带口令' : ' 无口令'}`);
+    ok('控制台', `host=${con.host ?? '127.0.0.1'} port=${con.port ?? 8789}${con.token ? ' 带口令' : ' 无口令'}`);
     if ((con.host ?? '127.0.0.1') !== '127.0.0.1' && !con.token) bad('控制台绑了非本机地址却没口令', '会被强制退回 127.0.0.1');
     const mem = cfg.memory ?? {};
     ok('记忆', `窗口 ${mem.window ?? 30} 条 / 每 ${mem.summarizeEvery ?? 10} 轮压缩${cfg.memory ? '' : '（都是默认值）'}`);
@@ -131,16 +139,38 @@ async function main() {
     if (launch) ok('NapCat 启动器', launch);
     else warn('没找到 launcher*.bat', '可能还没装完整');
 
-    const cfgDir = path.join(napcat, 'config');
+    // NapCat 的配置在安装目录深处（napcat/NapCat.*.Shell/versions/*/resources/app/napcat/config），
+    // 死认 napcat/config 会漏。往下找一层，取最新的那个。
     let found = null;
-    if (fs.existsSync(cfgDir)) {
-      for (const f of fs.readdirSync(cfgDir)) {
-        if (!/^onebot11.*\.json$/.test(f)) continue;
-        try {
-          found = { file: f, ...JSON.parse(fs.readFileSync(path.join(cfgDir, f), 'utf8')) };
-        } catch {
-          /* 跳过坏文件 */
+    const candidates = [];
+    const walk = (dir, depth) => {
+      if (depth > 7) return;
+      let items = [];
+      try {
+        items = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const it of items) {
+        const full = path.join(dir, it.name);
+        if (it.isDirectory()) walk(full, depth + 1);
+        else if (/^onebot11.*\.json$/.test(it.name)) {
+          try {
+            candidates.push({ full, mtime: fs.statSync(full).mtimeMs });
+          } catch {
+            /* 跳过 */
+          }
         }
+      }
+    };
+    walk(napcat, 0);
+    candidates.sort((a, b) => b.mtime - a.mtime);
+    const newest = candidates[0];
+    if (newest) {
+      try {
+        found = { file: path.basename(newest.full), ...JSON.parse(fs.readFileSync(newest.full, 'utf8')) };
+      } catch {
+        /* 坏文件 */
       }
     }
     if (!found) bad('找不到 onebot11 配置', 'node scripts/enable-ws.mjs 生成一份');
@@ -161,36 +191,97 @@ async function main() {
     }
   }
 
-  section('④ Dyu 自身');
-  const conPort = Number(cfg?.console?.port ?? 8788);
+  section('④ Talkio 自身');
+  const conPort = Number(cfg?.console?.port ?? 8789);
   if (await tcp(conPort)) ok(`控制台端口 ${conPort} 在听`, 'npm run status 看细节');
   else warn(`控制台端口 ${conPort} 没在听`, '机器人没在跑（单独跑体检时这是正常的）');
 
-  const persona = P('data', 'persona.md');
+  // 租户目录：一个人一只鱼，路径永远带租户层（默认 main）
+  const tenantId = (process.env.TENANT_ID ?? 'main').trim() || 'main';
+  const T = (...xs) => P('data', 'tenants', tenantId, ...xs);
+  console.log(`     租户：${tenantId}`);
+
+  const persona = T('persona.md');
   if (fs.existsSync(persona)) {
     const n = fs.readFileSync(persona, 'utf8').trim().length;
     if (n > 200) ok('人设 persona.md', `${n} 字`);
     else warn('人设太短', `${n} 字，像是空的模板`);
-  } else bad('缺 data/persona.md', '她就没有性格了，必须补');
+  } else bad(`缺 data/tenants/${tenantId}/persona.md`, '她就没有性格了，必须补（或从 personas/example.md 复制）');
 
-  const memDir = P('data', 'memory');
-  if (fs.existsSync(memDir)) {
-    const js = fs.readdirSync(memDir).filter((f) => f.endsWith('.json'));
-    let turns = 0;
-    let facts = 0;
+  const tenantFile = T('tenant.json');
+  if (fs.existsSync(tenantFile)) {
+    try {
+      const t = JSON.parse(fs.readFileSync(tenantFile, 'utf8'));
+      const owners = t.owners ?? [];
+      if (owners.length) ok('主人名单 tenant.json', owners.join('、') + (t.claimedAt ? '（已认领）' : '（未认领）'));
+      else warn('主人名单是空的', '没人能下指令：控制台取认领码，或 npm run claim -- --qq 你的号');
+    } catch {
+      bad('tenant.json 坏了', 'JSON 解析失败，指令会全都不响应');
+    }
+  } else {
+    warn('还没有 tenant.json', '第一次启动会按 config 的 behavior.owner 种一份');
+  }
+
+  const convDir = T('conversations');
+  if (fs.existsSync(convDir)) {
+    const js = fs.readdirSync(convDir).filter((f) => f.endsWith('.json'));
+    let msgs = 0;
     for (const f of js) {
       try {
-        const c = JSON.parse(fs.readFileSync(path.join(memDir, f), 'utf8'));
-        turns += c.turns ?? c.messages?.length ?? 0;
-        facts += (c.facts ?? []).length;
-        if ((c.facts ?? []).length > 40) warn(`${f} facts 超 40 条`, `${c.facts.length} 条，读取时只取末尾一部分`);
+        const c = JSON.parse(fs.readFileSync(path.join(convDir, f), 'utf8'));
+        msgs += (c.messages ?? []).length;
+      } catch {
+        warn(`会话文件坏了 ${f}`);
+      }
+    }
+    ok('会话缓冲', `${js.length} 个会话 / ${msgs} 条消息`);
+    if (!js.length) warn('会话是空的', '新机器第一次跑是正常的；老机器空了就是 data/tenants 没拷过来');
+  } else warn('没有 conversations 目录', '第一次跑会自己创建');
+
+  const memDir = T('memory');
+  if (fs.existsSync(memDir)) {
+    const all = fs.readdirSync(memDir).filter((f) => f.endsWith('.json'));
+    const factFiles = all.filter((f) => f.startsWith('facts_'));
+    const profileFiles = all.filter((f) => f.startsWith('profile_'));
+    let facts = 0;
+    let open = 0;
+    for (const f of factFiles) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(path.join(memDir, f), 'utf8'));
+        const list = Array.isArray(raw) ? raw : (raw.facts ?? []);
+        facts += list.length;
+        open += list.filter((x) => x?.type === 'promise' && x?.status === 'open').length;
       } catch {
         warn(`记忆文件坏了 ${f}`);
       }
     }
-    ok('记忆', `${js.length} 个会话 / ${turns} 轮 / ${facts} 条 fact`);
-    if (!js.length) warn('记忆是空的', '新机器第一次跑是正常的；老机器空了就是 data/memory 没拷过来');
-  } else warn('没有 data/memory', '第一次跑会自己创建');
+    ok('长期记忆', `${profileFiles.length} 个人有画像 / ${factFiles.length} 个人有事实 / ${facts} 条事实（其中 ${open} 件事没做成）`);
+  } else warn('没有 memory 目录', '第一次跑会自己创建');
+
+  const archDir = T('archive');
+  if (fs.existsSync(archDir)) {
+    const files = fs.readdirSync(archDir).filter((f) => f.endsWith('.jsonl')).sort();
+    let lines = 0;
+    for (const f of files) {
+      try {
+        lines += fs.readFileSync(path.join(archDir, f), 'utf8').split('\n').filter(Boolean).length;
+      } catch {
+        /* 读不动就算了 */
+      }
+    }
+    ok('原始归档', `${files.length} 个文件 / ${lines} 行` + (files.length ? `，最近 ${files.at(-1)}` : ''));
+  } else warn('没有 archive 目录', '归档只增不删，缺了不影响聊天，只影响"编故事"的素材');
+
+  const idFile = P('data', 'global', 'identities.json');
+  if (fs.existsSync(idFile)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(idFile, 'utf8'));
+      const list = raw.identities ?? raw ?? [];
+      ok('跨渠道绑定', `${Array.isArray(list) ? list.length : Object.keys(list).length} 条身份`);
+    } catch {
+      warn('identities.json 坏了', '绑定会全部失效（不绑也能跑）');
+    }
+  } else ok('跨渠道绑定', '还没人绑过（不绑也能跑，personId 就是 qq:<号>）');
 
   const stickerDir = P('data', 'stickers');
   if (fs.existsSync(stickerDir)) {
@@ -272,10 +363,6 @@ async function main() {
     console.log('     没声音：npm run voice:check（真合成一句，直接说哪一步不对）');
   }
 
-  for (const f of ['reminders.json', 'state.json']) {
-    if (fs.existsSync(P('data', f))) ok(`data/${f}`);
-    else warn(`没有 data/${f}`, '第一次跑会自己创建');
-  }
 
   section('⑥ 本地模型（Ollama）');
   const tags = await getJson('http://127.0.0.1:11434/api/tags');
@@ -328,7 +415,7 @@ async function main() {
   const startup = process.env.APPDATA
     ? path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup')
     : '';
-  const vbs = startup ? path.join(startup, 'Dyu.vbs') : '';
+  const vbs = startup ? path.join(startup, 'Talkio.vbs') : '';
   if (vbs && fs.existsSync(vbs)) ok('自启已装', vbs);
   else warn('没装自启', 'npm run autostart -- --with-qq（注意是登录后触发，要先配自动登录）');
 

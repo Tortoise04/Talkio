@@ -1,2607 +1,652 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark light">
-<title>Dyu · 控制台</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23e3b472'/%3E%3Cpath d='M9 20c3-6 11-6 14 0M9 13h.01' stroke='%23170f04' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Talkio 控制台</title>
 <style>
-/* ============================================================
-   Dyu Console · Design tokens
-   ============================================================ */
-:root{
-  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
-
-  --bg:#080a0c;
-  --surface:#0b0e11;
-  --surface-2:#0f1317;
-  --surface-3:#141920;
-  --surface-4:#1a2028;
-
-  --line:#1c222a;
-  --line-2:#28303a;
-  --line-3:#39434f;
-
-  --ink:#e9ecf0;
-  --ink-2:#a9b0bb;
-  --ink-3:#7e8795;
-
-  --accent:#e3b472;
-  --accent-2:#f1c886;
-  --accent-fg:#e3b472;
-  --accent-ink:#1a1206;
-  --accent-bg:rgba(227,180,114,.10);
-  --accent-line:rgba(227,180,114,.30);
-
-  --ok:#57cc8d;
-  --ok-bg:rgba(87,204,141,.12);
-  --danger:#f0746e;
-  --danger-bg:rgba(240,116,110,.12);
-  --warn:#e9ab55;
-
-  --bubble-in-bg:#141920;
-  --bubble-in-line:#242c36;
-
-  --r1:7px; --r2:10px; --r3:14px; --r4:20px;
-  --ease:cubic-bezier(.2,.7,.3,1);
-  --shadow-1:0 1px 2px rgba(0,0,0,.35);
-  --shadow-2:0 18px 48px -16px rgba(0,0,0,.85),0 0 0 1px var(--line);
-  color-scheme:dark;
-}
-:root[data-theme="light"]{
-  --bg:#f4f2ee;
-  --surface:#fbfaf7;
-  --surface-2:#f1efea;
-  --surface-3:#e9e6df;
-  --surface-4:#e0dcd3;
-  --line:#e3dfd7;
-  --line-2:#d2cdc2;
-  --line-3:#b9b3a6;
-  --ink:#1c1b18;
-  --ink-2:#57554e;
-  --ink-3:#6f6b62;
-  --accent:#c08a3c;
-  --accent-2:#a9762c;
-  --accent-fg:#8a5a12;
-  --accent-ink:#fffdf8;
-  --accent-bg:rgba(192,138,60,.10);
-  --accent-line:rgba(192,138,60,.35);
-  --ok:#1f8f5a;
-  --ok-bg:rgba(31,143,90,.10);
-  --danger:#c73f39;
-  --danger-bg:rgba(199,63,57,.09);
-  --warn:#9a6410;
-  --bubble-in-bg:#fffdfa;
-  --bubble-in-line:#e4e0d7;
-  --shadow-1:0 1px 2px rgba(28,27,24,.06);
-  --shadow-2:0 22px 56px -20px rgba(28,27,24,.35),0 0 0 1px var(--line);
-  color-scheme:light;
-}
-
-*,*::before,*::after{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{
-  display:flex;flex-direction:column;background:var(--bg);color:var(--ink);
-  font-family:var(--font);font-size:14px;line-height:1.55;
-  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
-  overflow:hidden;
-}
-h1,h2,h3,p{margin:0}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-input,textarea,select{font:inherit;color:inherit}
-svg{display:block;flex:none}
-::selection{background:var(--accent-line);color:var(--ink)}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-
-/* scrollbars */
-*{scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
-*::-webkit-scrollbar{width:9px;height:9px}
-*::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
-*::-webkit-scrollbar-thumb:hover{background:var(--line-3);background-clip:padding-box}
-
-/* ============================================================
-   Topbar
-   ============================================================ */
-.topbar{
-  display:flex;align-items:center;gap:10px;flex:none;
-  height:56px;padding:0 14px 0 16px;
-  background:var(--surface);
-  border-bottom:1px solid var(--line);
-  position:relative;z-index:30;
-}
-.brand{display:flex;align-items:center;gap:10px;flex:none;padding-right:6px}
-.conn-dot{display:none;width:7px;height:7px;border-radius:99px;background:var(--ink-3);flex:none;margin-left:-4px}
-.conn-dot[data-state="ok"]{background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
-.conn-dot[data-state="bad"]{background:var(--danger);box-shadow:0 0 0 3px var(--danger-bg)}
-.logo{
-  width:28px;height:28px;border-radius:9px;display:grid;place-items:center;
-  background:linear-gradient(160deg,var(--accent-2),var(--accent));
-  color:var(--accent-ink);box-shadow:0 2px 10px -2px rgba(227,180,114,.5);
-}
-.brand-txt{display:flex;flex-direction:column;line-height:1.15}
-.brand-txt b{font-size:14px;letter-spacing:.01em}
-.brand-txt span{font-size:11px;color:var(--ink-3);letter-spacing:.02em}
-
-.status-pills{display:flex;align-items:center;gap:2px;margin-left:2px}
-.pill{
-  display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:99px;
-  font-size:11.5px;color:var(--ink-2);white-space:nowrap;
-  border:1px solid transparent;transition:background .15s,border-color .15s;
-}
-.pill:hover{background:var(--surface-2);border-color:var(--line)}
-.pill .dot{width:6px;height:6px;border-radius:99px;background:var(--ink-3);flex:none}
-.pill[data-state="ok"] .dot{background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
-.pill[data-state="bad"] .dot{background:var(--danger);box-shadow:0 0 0 3px var(--danger-bg)}
-.pill[data-state="bad"]{color:var(--danger)}
-.pill b{font-family:var(--mono);font-weight:500;color:var(--ink);font-size:11.5px}
-
-.spacer{flex:1}
-
-.toolbar{display:flex;align-items:center;gap:6px;flex:none}
-.btn{
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  height:32px;padding:0 13px;border-radius:var(--r2);
-  border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);
-  font-size:12.5px;font-weight:500;white-space:nowrap;
-  transition:background .15s,border-color .15s,transform .1s,color .15s;
-}
-.btn:hover{background:var(--surface-3);border-color:var(--line-3)}
-.btn:active{transform:translateY(.5px)}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.btn.busy{position:relative;color:var(--accent-fg);border-color:var(--accent-line)}
-.btn.busy::after{content:"";width:9px;height:9px;border-radius:99px;border:1.5px solid currentColor;
-  border-top-color:transparent;animation:vx-spin .7s linear infinite;margin-left:2px}
-@keyframes vx-spin{to{transform:rotate(360deg)}}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
-.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
-.btn.danger{color:var(--danger);border-color:rgba(240,116,110,.35);background:var(--danger-bg)}
-.btn.danger:hover{background:rgba(240,116,110,.2);border-color:var(--danger)}
-.btn.ghost{background:transparent;border-color:transparent;color:var(--ink-2)}
-.btn.ghost:hover{background:var(--surface-2);border-color:var(--line);color:var(--ink)}
-.btn sm{font-size:11px;color:var(--ink-3)}
-
-.icon-btn{
-  width:32px;height:32px;border-radius:var(--r2);display:grid;place-items:center;
-  color:var(--ink-2);border:1px solid transparent;
-  transition:background .15s,color .15s,border-color .15s;
-}
-.icon-btn:hover{background:var(--surface-2);border-color:var(--line);color:var(--ink)}
-.icon-btn.on{color:var(--accent-fg);background:var(--accent-bg);border-color:var(--accent-line)}
-.icon-btn:disabled{opacity:.4;cursor:not-allowed}
-
-/* ============================================================
-   Shell
-   ============================================================ */
-.shell{
-  flex:1;min-height:0;display:grid;
-  grid-template-columns:300px minmax(0,1fr) 344px;
-  background:var(--bg);
-}
-.rail,.thread,.inspector{min-height:0;min-width:0}
-.rail{
-  display:flex;flex-direction:column;
-  background:var(--surface);border-right:1px solid var(--line);
-}
-.thread{display:flex;flex-direction:column;position:relative}
-.inspector{
-  display:flex;flex-direction:column;
-  background:var(--surface);border-left:1px solid var(--line);
-}
-
-/* ---------- Rail ---------- */
-.rail-head{padding:12px 12px 8px;flex:none}
-.search{
-  display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;
-  background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r2);
-  color:var(--ink-3);transition:border-color .15s,background .15s;
-}
-.search:focus-within{border-color:var(--line-3);background:var(--surface-3);color:var(--ink-2)}
-.search input{
-  flex:1;min-width:0;background:none;border:0;outline:none;font-size:13px;color:var(--ink);
-}
-.search input::placeholder{color:var(--ink-3)}
-.search kbd{
-  font-family:var(--mono);font-size:10px;color:var(--ink-3);
-  border:1px solid var(--line-2);border-radius:5px;padding:1px 5px;line-height:1.4;
-}
-
-.filters{display:flex;gap:2px;padding:2px 12px 10px;flex:none;overflow-x:auto;scrollbar-width:none}
-.filters::-webkit-scrollbar{display:none}
-.chip{
-  height:26px;padding:0 10px;border-radius:99px;font-size:12px;color:var(--ink-3);
-  display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
-  border:1px solid transparent;transition:.15s;
-}
-.chip:hover{color:var(--ink);background:var(--surface-2)}
-.chip[aria-selected="true"]{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent-fg);font-weight:500}
-.chip em{font-family:var(--mono);font-style:normal;font-size:10.5px;opacity:.75}
-
-.chat-list{flex:1;overflow-y:auto;padding:2px 8px 10px;min-height:0}
-.chat-item{
-  width:100%;display:flex;gap:10px;align-items:center;text-align:left;
-  padding:9px 10px;border-radius:var(--r2);margin-bottom:2px;
-  border:1px solid transparent;transition:background .13s,border-color .13s;
-}
-.chat-item:hover{background:var(--surface-2)}
-.chat-item[aria-selected="true"]{background:var(--surface-3);border-color:var(--line-2)}
-.chat-item[aria-selected="true"] .ci-name{color:var(--ink)}
-.chat-item.muted .ci-name{color:var(--ink-2)}
-
-.ava{
-  width:34px;height:34px;border-radius:11px;flex:none;display:grid;place-items:center;
-  font-size:13.5px;font-weight:600;color:#12100b;letter-spacing:.01em;
-  background:var(--av,var(--surface-4));overflow:hidden;user-select:none;
-}
-.ava.lg{width:38px;height:38px;border-radius:12px;font-size:15px}
-
-.ci-body{flex:1;min-width:0}
-.ci-top{display:flex;align-items:center;gap:5px;margin-bottom:1px}
-.ci-name{
-  font-size:13px;font-weight:550;color:var(--ink);min-width:0;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.ci-dup{flex:none;font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
-.tag{
-  flex:none;font-size:9.5px;line-height:1.6;padding:0 4px;border-radius:4px;
-  color:var(--ink-3);border:1px solid var(--line-2);font-family:var(--mono);
-}
-.tag.owner{color:var(--accent-fg);border-color:var(--accent-line);background:var(--accent-bg)}
-.ci-preview{
-  font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-.ci-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none;align-self:flex-start;padding-top:1px}
-.ci-time{font-family:var(--mono);font-size:10px;color:var(--ink-3);white-space:nowrap}
-.ci-mute{color:var(--ink-3);display:grid}
-
-.rail-foot{
-  flex:none;display:flex;align-items:center;gap:8px;
-  padding:9px 14px;border-top:1px solid var(--line);
-  font-family:var(--mono);font-size:10.5px;color:var(--ink-3);
-  overflow:hidden;white-space:nowrap;
-}
-.rail-foot span{overflow:hidden;text-overflow:ellipsis}
-
-/* ---------- Thread ---------- */
-.thread-head{
-  flex:none;display:flex;align-items:center;gap:11px;
-  padding:10px 18px;min-height:60px;
-  border-bottom:1px solid var(--line);background:var(--surface);
-  position:relative;z-index:5;
-}
-.th-meta{flex:1;min-width:0}
-.th-name{font-size:14.5px;font-weight:600;letter-spacing:.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.th-sub{font-size:11.5px;color:var(--ink-3);display:flex;align-items:center;gap:6px;margin-top:1px;
-        overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.th-sub .sep{color:var(--line-3)}
-.th-actions{display:flex;gap:2px;flex:none}
-.back-btn{display:none}
-
-.banner{
-  flex:none;display:flex;align-items:center;gap:9px;
-  padding:8px 18px;font-size:12.5px;border-bottom:1px solid var(--line);
-}
-.banner[hidden]{display:none}
-.banner.warn{background:var(--accent-bg);color:var(--accent-fg);border-color:var(--accent-line)}
-.banner.bad{background:var(--danger-bg);color:var(--danger);border-color:rgba(240,116,110,.3)}
-.banner .spacer{flex:1}
-.banner button{
-  font-size:12px;font-weight:600;padding:2px 9px;border-radius:6px;
-  border:1px solid currentColor;opacity:.9;
-}
-.banner button:hover{opacity:1;background:rgba(255,255,255,.06)}
-
-.stream{
-  flex:1;overflow-y:auto;min-height:0;
-  padding:22px 24px 10px;
-  display:block;
-}
-/* 注意：内层用 min-height 撑满 + 底部对齐。不能在滚动容器上 justify-content:flex-end，
-   否则内容超屏时顶部会被挤到滚动原点之上，永远滚不到最早的消息。 */
-.stream-inner{
-  width:100%;max-width:860px;margin:0 auto;min-height:100%;
-  display:flex;flex-direction:column;justify-content:flex-end;gap:2px;
-}
-
-.day-sep{
-  display:flex;align-items:center;gap:10px;margin:16px 0 12px;
-  font-family:var(--mono);font-size:10.5px;color:var(--ink-3);letter-spacing:.06em;
-}
-.day-sep::before,.day-sep::after{content:"";height:1px;background:var(--line);flex:1;opacity:.8}
-
-.msg{display:flex;flex-direction:column;max-width:76%;margin-top:12px}
-.msg.grouped{margin-top:3px}
-.msg.out{align-self:flex-end;align-items:flex-end}
-.msg-meta{display:flex;align-items:baseline;gap:7px;padding:0 4px;margin-bottom:3px;font-size:11px;color:var(--ink-3)}
-.msg.out .msg-meta{justify-content:flex-end}
-.msg-meta .who{color:var(--ink-2);font-weight:500}
-.msg-meta time{font-family:var(--mono);font-size:10px;color:var(--ink-3)}
-.bubble{
-  padding:8px 12px;border-radius:14px 14px 14px 5px;
-  background:var(--bubble-in-bg);border:1px solid var(--bubble-in-line);
-  font-size:13.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;
-  box-shadow:var(--shadow-1);
-}
-.msg.out .bubble{
-  background:var(--accent-bg);border-color:var(--accent-line);color:var(--ink);
-  border-radius:14px 14px 5px 14px;
-}
-.msg.grouped .bubble{border-top-left-radius:6px}
-.msg.out.grouped .bubble{border-top-right-radius:6px;border-top-left-radius:14px}
-
-.composer{
-  flex:none;padding:10px 24px 16px;background:var(--bg);
-  position:relative;
-}
-.jump{
-  position:absolute;right:26px;bottom:104px;z-index:6;
-  display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 13px;border-radius:99px;
-  background:var(--surface-3);border:1px solid var(--line-2);color:var(--ink-2);
-  font-size:12px;box-shadow:0 10px 24px -10px rgba(0,0,0,.7);
-  transition:opacity .18s,transform .18s;
-}
-.jump:hover{color:var(--ink);border-color:var(--line-3)}
-.jump[hidden]{display:none}
-.composer-box{
-  width:100%;max-width:860px;margin:0 auto;
-  background:var(--surface-2);border:1px solid var(--line-2);border-radius:var(--r3);
-  padding:10px 10px 8px 14px;transition:border-color .15s,box-shadow .15s,background .15s;
-}
-.composer-box:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg);background:var(--surface-3)}
-.composer-box.off{opacity:.75}
-.composer textarea{
-  width:100%;min-height:24px;max-height:160px;resize:none;border:0;outline:none;
-  background:none;font-size:13.5px;line-height:1.55;color:var(--ink);display:block;
-  padding:2px 0 0;
-}
-.composer textarea::placeholder{color:var(--ink-3)}
-.composer-bar{display:flex;align-items:center;gap:10px;margin-top:6px;min-height:26px}
-.kbd-hint{font-size:11px;color:var(--ink-3);display:flex;align-items:center;gap:4px}
-.kbd-hint kbd{
-  font-family:var(--mono);font-size:10px;border:1px solid var(--line-2);
-  border-radius:4px;padding:0 4px;color:var(--ink-3);line-height:1.6;
-}
-.counter{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-left:auto}
-.counter.over{color:var(--danger)}
-.composer .btn{height:28px;padding:0 14px;font-size:12.5px}
-
-/* ---------- Inspector ---------- */
-.insp-head{
-  flex:none;display:flex;align-items:center;gap:2px;
-  padding:10px 10px 0;border-bottom:1px solid var(--line);
-}
-.insp-x{display:none;margin-left:auto;align-self:flex-start;width:26px;height:26px}
-.tab{
-  position:relative;padding:8px 10px 10px;font-size:12.5px;color:var(--ink-3);
-  border-radius:var(--r1) var(--r1) 0 0;transition:color .15s,background .15s;
-  display:inline-flex;align-items:center;gap:5px;
-}
-.tab:hover{color:var(--ink-2);background:var(--surface-2)}
-.tab[aria-selected="true"]{color:var(--ink);font-weight:550}
-.tab[aria-selected="true"]::after{
-  content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;
-  background:var(--accent);border-radius:2px;
-}
-.tab .badge{
-  font-family:var(--mono);font-size:9.5px;line-height:1.6;padding:0 4px;border-radius:4px;
-  background:var(--danger-bg);color:var(--danger);
-}
-.tab .badge:empty{display:none}
-.insp-body{flex:1;overflow-y:auto;min-height:0;padding:14px 16px 24px}
-.panel[hidden]{display:none}
-.panel-title{
-  font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);
-  margin:0 0 9px;display:flex;align-items:center;gap:8px;
-}
-.panel-title .line{flex:1;height:1px;background:var(--line);opacity:.7}
-.panel-sec{margin-bottom:20px}
-.panel-sec:last-child{margin-bottom:0}
-
-.kv{display:flex;flex-direction:column;gap:1px}
-.kv-row{display:flex;align-items:baseline;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
-.kv-row:last-child{border-bottom:0}
-.kv-row .k{color:var(--ink-3);flex:none;width:78px}
-.kv-row .v{
-  font-family:var(--mono);font-size:12px;color:var(--ink-2);text-align:right;flex:1;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.kv-row .v.ok{color:var(--ok)}
-.kv-row .v.bad{color:var(--danger)}
-.kv-row .v.accent{color:var(--accent-fg)}
-
-.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
-.stat{
-  background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r2);
-  padding:9px 11px;min-width:0;
-}
-.stat .k{display:block;font-size:10.5px;color:var(--ink-3);margin-bottom:2px}
-.stat b{font-family:var(--mono);font-size:13px;font-weight:500;color:var(--ink);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
-.facts{display:flex;flex-direction:column;gap:2px}
-.fact{
-  font-size:12.5px;color:var(--ink-2);line-height:1.5;
-  padding:7px 0 7px 14px;position:relative;border-bottom:1px solid var(--line);
-}
-.fact:last-child{border-bottom:0}
-.fact::before{content:"";position:absolute;left:2px;top:14px;width:4px;height:4px;border-radius:9px;background:var(--accent);opacity:.8}
-
-.feed{display:flex;flex-direction:column}
-.feed-item{display:flex;gap:9px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-2);align-items:flex-start}
-.feed-item:last-child{border-bottom:0}
-.feed-item .bar{width:3px;border-radius:2px;background:var(--accent);flex:none;align-self:stretch;margin:2px 0;opacity:.55}
-.feed-item[data-t="incoming"] .bar{background:var(--ink-3)}
-.feed-item[data-t="outgoing"] .bar{background:var(--ok)}
-.feed-item[data-t="skip"] .bar{background:var(--line-3)}
-.feed-item[data-t="error"] .bar{background:var(--danger)}
-.feed-item time{font-family:var(--mono);font-size:10px;color:var(--ink-3);flex:none;padding-top:2px}
-.feed-item .txt{flex:1;min-width:0;line-height:1.5;word-break:break-word}
-.feed-item[data-t="skip"] .txt{color:var(--ink-3);font-style:italic}
-.feed-item[data-t="error"] .txt{color:var(--danger)}
-.feed-filter{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px}
-.feed-filter .chip{height:23px;font-size:11px;padding:0 8px}
-
-.empty{
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
-  padding:44px 20px;text-align:center;color:var(--ink-3);font-size:12.5px;
-  flex:1;
-}
-.empty .ic{
-  width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
-  background:var(--surface-2);border:1px solid var(--line);color:var(--ink-3);
-}
-.empty b{font-size:13px;color:var(--ink-2);font-weight:550}
-.empty p{max-width:280px;line-height:1.6}
-.empty code{
-  font-family:var(--mono);font-size:11.5px;background:var(--surface-2);
-  border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:var(--ink-2);
-}
-.hint{font-size:12px;color:var(--ink-3);line-height:1.6}
-
-/* skeleton */
-.sk{background:linear-gradient(90deg,var(--surface-2),var(--surface-3),var(--surface-2));background-size:200% 100%;
-    animation:shimmer 1.4s infinite linear;border-radius:6px}
-@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
-.sk-item{display:flex;gap:10px;align-items:center;padding:9px 10px}
-.sk-item .a{width:34px;height:34px;border-radius:11px;flex:none}
-.sk-item .l{flex:1;display:flex;flex-direction:column;gap:6px}
-.sk-item .l i{height:9px;border-radius:4px;display:block}
-
-/* ============================================================
-   Modals
-   ============================================================ */
-dialog{
-  padding:0;border:1px solid var(--line-2);border-radius:var(--r3);
-  background:var(--surface);color:var(--ink);box-shadow:var(--shadow-2);
-  width:min(880px,94vw);max-height:86vh;overflow:hidden;
-}
-dialog::backdrop{background:rgba(4,6,8,.66);backdrop-filter:blur(3px)}
-:root[data-theme="light"] dialog::backdrop{background:rgba(28,27,24,.3)}
-dialog[open]{display:flex;flex-direction:column;animation:pop .18s var(--ease)}
-@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}
-
-.dlg-head{
-  flex:none;display:flex;align-items:center;gap:10px;
-  padding:14px 18px;border-bottom:1px solid var(--line);
-}
-.dlg-head h2{font-size:14.5px;font-weight:600}
-.dlg-head .sub{font-size:11.5px;color:var(--ink-3);margin-top:1px}
-.dlg-head .spacer{flex:1}
-.dlg-foot{
-  flex:none;display:flex;align-items:center;gap:8px;padding:12px 18px;
-  border-top:1px solid var(--line);background:var(--surface-2);
-}
-.dlg-foot .spacer{flex:1}
-
-/* settings */
-.dlg-body{flex:1;min-height:0;display:flex;overflow:hidden}
-.set-nav{
-  width:168px;flex:none;padding:10px 8px;border-right:1px solid var(--line);
-  background:var(--surface-2);overflow-y:auto;
-}
-.set-nav button{
-  width:100%;display:flex;align-items:center;gap:7px;text-align:left;
-  padding:7px 9px;border-radius:var(--r1);font-size:12.5px;color:var(--ink-2);
-  transition:.13s;
-}
-.set-nav button:hover{background:var(--surface-3);color:var(--ink)}
-.set-nav button[aria-selected="true"]{background:var(--accent-bg);color:var(--accent-fg);font-weight:550}
-.set-nav .dot{width:5px;height:5px;border-radius:9px;background:var(--accent);margin-left:auto;opacity:0}
-.set-nav button.dirty .dot{opacity:1}
-.set-panes{flex:1;overflow-y:auto;padding:18px 20px 24px;min-width:0}
-.set-intro{font-size:12px;color:var(--ink-3);margin:-4px 0 16px}
-.set-row{padding:11px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:168px minmax(0,1fr);gap:14px;align-items:center}
-.set-row:last-child{border-bottom:0}
-.set-label{font-size:12.5px;color:var(--ink)}
-.set-label small{display:block;font-size:11px;color:var(--ink-3);font-weight:400;margin-top:2px;line-height:1.45}
-.set-ctrl{display:flex;align-items:center;gap:9px;min-width:0}
-.set-ctrl input[type=range]{
-  flex:1;min-width:90px;height:18px;appearance:none;background:none;accent-color:var(--accent);cursor:pointer;
-}
-.set-ctrl input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:9px;background:var(--line-2)}
-.set-ctrl input[type=range]::-webkit-slider-thumb{
-  appearance:none;width:13px;height:13px;border-radius:9px;background:var(--accent);
-  margin-top:-5px;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--accent-line);
-}
-.set-ctrl input[type=number],.set-ctrl input[type=text]{
-  width:82px;height:30px;padding:0 8px;border-radius:var(--r1);
-  border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);
-  font-family:var(--mono);font-size:12px;outline:none;transition:.15s;
-}
-.set-ctrl input:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
-.set-ctrl input.invalid{border-color:var(--danger)}
-.set-ctrl .out{
-  font-family:var(--mono);font-size:12px;color:var(--accent-fg);min-width:46px;text-align:right;
-}
-.set-ctrl .unit{font-size:11px;color:var(--ink-3);flex:none}
-.set-ctrl .tilde{color:var(--ink-3);font-size:11px}
-
-.switch{position:relative;width:38px;height:22px;flex:none;display:block}
-.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
-/* track/knob 只是画出来的皮，必须让点击穿到下面那个透明 input，
-   否则点在开关上没反应（只有点左边的文字标签才切） */
-.switch .track{position:absolute;inset:0;border-radius:99px;background:var(--surface-4);border:1px solid var(--line-2);transition:.18s;pointer-events:none}
-.switch .knob{
-  position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:9px;
-  background:var(--ink-3);transition:.18s var(--ease);pointer-events:none;
-}
-.switch input:checked + .track{background:var(--accent-bg);border-color:var(--accent-line)}
-.switch input:checked + .track .knob{transform:translateX(16px);background:var(--accent)}
-.switch input:focus-visible + .track{outline:2px solid var(--accent);outline-offset:2px}
-
-textarea.ta{
-  width:100%;height:min(52vh,460px);resize:vertical;
-  background:var(--surface-2);border:1px solid var(--line-2);border-radius:var(--r2);
-  padding:13px 14px;font-family:var(--mono);font-size:12.5px;line-height:1.7;color:var(--ink);
-  outline:none;transition:.15s;
-}
-textarea.ta:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
-.persona-body{padding:16px 18px}
-.persona-meta{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:11px;color:var(--ink-3)}
-
-.confirm-body{padding:20px 18px;font-size:13px;color:var(--ink-2);line-height:1.65}
-.confirm-body b{color:var(--ink)}
-
-/* palette */
-dialog.palette{
-  width:min(560px,94vw);max-height:none;margin-top:12vh;align-self:flex-start;
-  background:var(--surface);overflow:hidden;
-}
-.pal-input{display:flex;align-items:center;gap:10px;padding:0 16px;height:52px;border-bottom:1px solid var(--line)}
-.pal-input input{flex:1;background:none;border:0;outline:none;font-size:14px;color:var(--ink)}
-.pal-input input::placeholder{color:var(--ink-3)}
-.pal-ic{display:none}
-.pal-list{max-height:min(52vh,420px);overflow-y:auto;padding:6px}
-.pal-group{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);padding:8px 10px 4px}
-.pal-item{
-  width:100%;display:flex;align-items:center;gap:10px;text-align:left;
-  padding:8px 10px;border-radius:var(--r1);font-size:12.5px;color:var(--ink-2);
-}
-.pal-item:hover{background:var(--surface-2)}
-.pal-item[aria-selected="true"]{background:var(--accent-bg);color:var(--ink)}
-.pal-item .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--surface-2);color:var(--ink-3);flex:none}
-.pal-item[aria-selected="true"] .ic{background:var(--accent-line);color:var(--accent-ink)}
-.pal-item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pal-item .s{font-size:10.5px;color:var(--ink-3);font-family:var(--mono);flex:none}
-.pal-item .ava{width:22px;height:22px;border-radius:6px;font-size:10px}
-.pal-foot{
-  display:flex;gap:14px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);
-  font-size:10.5px;color:var(--ink-3);background:var(--surface-2);
-}
-.pal-foot kbd{font-family:var(--mono);border:1px solid var(--line-2);border-radius:4px;padding:0 4px;font-size:10px}
-
-/* toast */
-.toast{
-  position:fixed;left:50%;bottom:22px;transform:translate(-50%,10px);
-  display:flex;align-items:center;gap:9px;max-width:min(560px,92vw);
-  padding:10px 15px;border-radius:var(--r2);font-size:12.5px;line-height:1.5;
-  background:var(--surface-3);border:1px solid var(--line-2);color:var(--ink);
-  box-shadow:0 16px 40px -12px rgba(0,0,0,.7);opacity:0;pointer-events:none;
-  transition:opacity .2s,transform .2s;z-index:80;
-}
-.toast.show{opacity:1;transform:translate(-50%,0)}
-.toast .ic{color:var(--ok);flex:none}
-.toast[data-kind="error"]{border-color:rgba(240,116,110,.4)}
-.toast[data-kind="error"] .ic{color:var(--danger)}
-.toast[data-kind="warn"]{border-color:var(--accent-line)}
-.toast[data-kind="warn"] .ic{color:var(--accent-fg)}
-
-/* ---------- 语音面板 ---------- */
-#voiceDlg{width:min(940px,96vw)}
-.vx-body{padding:14px 18px 16px;overflow-y:auto;max-height:calc(86vh - 118px)}
-.vx-sec{padding:13px 0;border-bottom:1px solid var(--line)}
-.vx-sec:first-child{padding-top:0}
-.vx-sec:last-child{border-bottom:0;padding-bottom:0}
-.vx-head{display:flex;align-items:center;gap:8px;margin-bottom:9px;font-size:11.5px;font-weight:600;letter-spacing:.06em;color:var(--ink-2)}
-.vx-head .vx-tip{margin-left:auto;font-weight:400;letter-spacing:0;font-size:11px;color:var(--ink-3)}
-.vx-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.vx-switch-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 22px}
-.vx-foot-note code{font:inherit;padding:0 3px;border-radius:3px;background:var(--surface-3);color:var(--ink)}
-.vx-switch-grid .set-row{grid-template-columns:minmax(0,1fr) auto;padding:9px 0}
-.vx-seg{display:inline-flex;gap:2px;padding:2px;background:var(--surface-2);border:1px solid var(--line);border-radius:99px}
-.vx-seg button{height:24px;padding:0 11px;border-radius:99px;font-size:11.5px;color:var(--ink-3);white-space:nowrap;transition:.14s}
-.vx-seg button:hover{color:var(--ink)}
-.vx-seg button[aria-selected="true"]{background:var(--surface-4);color:var(--ink);font-weight:500}
-.vx-tools{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
-.vx-tools .grow{flex:1;min-width:180px}
-.vx-input{width:100%;height:32px;padding:0 10px;border-radius:var(--r2);border:1px solid var(--line-2);
-  background:var(--surface-2);color:var(--ink);font:inherit;font-size:12.5px}
-.vx-input:focus{outline:none;border-color:var(--accent-line)}
-.vx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:8px}
-.vx-sub{font-size:10.5px;letter-spacing:.05em;color:var(--ink-3);margin:2px 0 6px}
-.vx-sub + .vx-grid{margin-bottom:10px}
-.vx-card{position:relative;display:flex;flex-direction:column;gap:3px;padding:9px 11px;text-align:left;
-  background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r2);cursor:pointer;transition:.14s}
-.vx-card:hover{background:var(--surface-3);border-color:var(--line-3)}
-.vx-card[aria-selected="true"]{background:var(--accent-bg);border-color:var(--accent-line)}
-.vx-card .n{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);font-weight:500;padding-right:26px}
-.vx-card .n em{font-style:normal;font-size:9.5px;color:var(--ink-3);border:1px solid var(--line-2);
-  border-radius:99px;padding:0 5px;flex:none;line-height:1.5}
-.vx-card[aria-selected="true"] .n em{color:var(--accent-fg);border-color:var(--accent-line)}
-.vx-card .d{font-size:11px;line-height:1.45;color:var(--ink-3)}
-.vx-play{position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:99px;display:grid;place-items:center;
-  border:1px solid var(--line-2);background:var(--surface-4);color:var(--ink-2);font-size:9px;transition:.14s}
-.vx-play:hover{color:var(--accent-fg);border-color:var(--accent-line)}
-.vx-play[data-state="load"]{color:var(--accent-fg);border-color:var(--accent-line);animation:vx-pulse 1s infinite}
-.vx-play[data-state="play"]{background:var(--accent-bg);color:var(--accent-fg);border-color:var(--accent-line)}
-@keyframes vx-pulse{50%{opacity:.4}}
-.vx-row{display:grid;grid-template-columns:118px minmax(0,1fr);gap:12px;align-items:center;padding:7px 0}
-.vx-row .lbl{font-size:12px;color:var(--ink-2)}
-.vx-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.vx-inline .num{width:76px;height:28px;padding:0 8px;border-radius:var(--r1);border:1px solid var(--line-2);
-  background:var(--surface-2);color:var(--ink);font-family:var(--mono);font-size:12px;text-align:center}
-.vx-inline .num:focus{outline:none;border-color:var(--accent-line)}
-.vx-chips{display:flex;gap:6px;flex-wrap:wrap}
-.vx-chips .chip{cursor:pointer;border:1px solid var(--line-2);height:27px}
-.vx-chips .chip[aria-selected="true"]{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent-fg)}
-.vx-foot-note{font-size:11px;color:var(--ink-3);line-height:1.55;margin-top:7px}
-/* 情绪张力：三颗点，越多起伏越大，1 颗就是播报味 */
-.vx-drama{display:inline-flex;gap:2px;margin-left:auto;padding-right:24px}
-.vx-drama i{width:4px;height:4px;border-radius:99px;background:var(--line-3)}
-.vx-drama i.on{background:var(--accent-fg);opacity:.75}
-.vx-tone{display:flex;flex-direction:column;gap:4px;padding:9px 0;border-bottom:1px dashed var(--line)}
-.vx-tone:last-of-type{border-bottom:0}
-.vx-tone .h{display:flex;align-items:center;gap:8px}
-.vx-tone .h b{font-size:12px;font-weight:500;color:var(--ink)}
-.vx-tone .h .tag{font-size:10px;color:var(--ink-3)}
-.vx-tone .h button{margin-left:auto;font-size:10.5px;color:var(--ink-3);border-bottom:1px dashed var(--line-3)}
-.vx-tone .h button:hover{color:var(--accent-fg);border-color:var(--accent-line)}
-.vx-tone textarea{width:100%;min-height:44px;resize:vertical;padding:7px 9px;border-radius:var(--r2);
-  border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);font:inherit;font-size:11.5px;line-height:1.5}
-.vx-tone textarea:focus{outline:none;border-color:var(--accent-line)}
-.vx-tone textarea[data-custom="false"]{color:var(--ink-3)}
-.vx-slider{display:flex;align-items:center;gap:9px}
-.vx-slider input[type=range]{flex:1;height:3px;accent-color:var(--accent-fg)}
-.vx-slider .val{min-width:44px;text-align:right;font-size:11px;color:var(--ink-2);font-variant-numeric:tabular-nums}
-@media (max-width:820px){
-  .vx-stats{grid-template-columns:1fr 1fr}
-  .vx-switch-grid{grid-template-columns:1fr}
-  .vx-row{grid-template-columns:1fr;gap:5px}
-}
-
-/* 窄屏详情抽屉的遮罩 */
-.scrim{display:none;position:fixed;inset:0;background:rgba(4,6,8,.62);z-index:38}
-:root[data-theme="light"] .scrim{background:rgba(28,27,24,.28)}
-
-/* ---------- responsive ---------- */
-@media (max-width:1360px){
-  .shell{grid-template-columns:272px minmax(0,1fr) 316px}
-}
-@media (max-width:1180px){
-  .shell{grid-template-columns:264px minmax(0,1fr)}
-  .inspector{
-    position:fixed;top:56px;right:0;bottom:0;width:340px;z-index:40;
-    transform:translateX(100%);transition:transform .24s var(--ease);
-    box-shadow:-18px 0 48px -20px rgba(0,0,0,.7);
+  :root {
+    --bg: #faf8f5;
+    --panel: #ffffff;
+    --panel-2: #f6f3ee;
+    --line: #e3ddd3;
+    --line-soft: #efeae2;
+    --hover: #f3efe7;
+    --active: #f0e9dc;
+    --text: #2c2824;
+    --dim: #6a625a;
+    --faint: #948a7d;
+    --accent: #b0731f;
+    --accent-soft: #fbeed6;
+    --accent-line: #e4c894;
+    --ok: #2f7a4f;
+    --warn: #b0472f;
   }
-  .shell.insp-open .inspector{transform:none}
-  .shell.insp-open ~ .scrim{display:block}
-  .insp-close,.insp-x{display:grid}
-  .toolbar .pill{display:none}
-}
-@media (min-width:1181px){
-  .insp-close{display:none}
-  #inspToggle{display:none}
-}
-@media (max-width:900px){
-  .status-pills{display:none}
-  .conn-dot{display:block}
-  .brand-txt span{display:none}
-}
-@media (max-width:820px){
-  .shell{grid-template-columns:1fr}
-  .rail{border-right:0}
-  .shell[data-pane="thread"] .rail{display:none}
-  .shell[data-pane="list"] .thread{display:none}
-  .back-btn{display:grid}
-  .thread-head{padding:8px 12px;gap:8px}
-  .stream{padding:16px 14px 6px}
-  .composer{padding:8px 12px 12px}
-  .inspector{width:min(360px,92vw);top:0}
-  .msg{max-width:88%}
-  .topbar{height:52px;padding:0 10px}
-  .toolbar .btn span{display:none}
-  .toolbar .btn{padding:0 10px}
-  .pal-key,.kbd-hint,.search kbd{display:none}
-  .pal-ic{display:block}
-  .set-nav{width:112px}
-  .set-row{grid-template-columns:1fr;gap:6px}
-}
-@media (prefers-reduced-motion:reduce){
-  *{animation-duration:.01ms !important;transition-duration:.01ms !important}
-}
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    flex-wrap: wrap;
+  }
+  header .name { font-weight: 600; letter-spacing: .02em; }
+  .badge {
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .badge.on { color: var(--ok); border-color: #c3e0cd; background: #eef7f1; }
+  .badge.dry { color: #8a5a12; border-color: var(--accent-line); background: var(--accent-soft); }
+  .badge.off { color: var(--warn); border-color: #eed3cb; background: #fdf0ec; }
+  .spacer { flex: 1; }
+  main { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+
+  #chats { border-right: 1px solid var(--line); overflow: auto; background: var(--panel-2); }
+  .chat {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line-soft);
+    cursor: pointer;
+  }
+  .chat:hover { background: var(--hover); }
+  .chat.active { background: var(--active); box-shadow: inset 2px 0 0 var(--accent); }
+  .chat .row1 { display: flex; justify-content: space-between; gap: 8px; }
+  .chat .who { font-weight: 500; }
+  .chat .k { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chat .snippet { color: var(--dim); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip {
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--faint);
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+  .chip.g { color: #8a5a12; border-color: var(--accent-line); background: var(--accent-soft); }
+
+  /* 顶部两个选项卡：会话 / 设置 —— 设置不再寄生在会话页右半边 */
+  .tabs { display: flex; gap: 3px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+  .tab { background: none; color: var(--dim); border: 0; border-radius: 999px; padding: 4px 16px; font: inherit; font-weight: 500; cursor: pointer; }
+  .tab.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(60, 45, 25, .13); }
+  main.wide { grid-template-columns: 1fr; }
+  main.wide #chats { display: none; }
+
+  /* 记忆用弹窗看 */
+  .modal { position: fixed; inset: 0; z-index: 50; background: rgba(44, 40, 36, .3); display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .modal[hidden] { display: none; }
+  .modal-box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgba(60, 45, 25, .22); width: min(760px, 100%); max-height: 84vh; overflow: auto; padding: 14px 20px 20px; }
+  .modal-head { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); margin-bottom: 12px; }
+  .modal-head .t { flex: 1; font-weight: 600; }
+  .modal-box h2:first-of-type { margin-top: 0; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+
+  .msgs { display: flex; flex-direction: column; gap: 8px; max-height: 560px; overflow-y: auto; padding-right: 4px; }
+  .msg { display: flex; flex-direction: column; max-width: 78%; }
+  .msg.me { align-self: flex-end; align-items: flex-end; }
+  .msg .head { font-size: 11px; color: var(--faint); margin-bottom: 2px; }
+  .msg .head .nm { color: var(--dim); }
+  .msg .head .src { margin-left: 6px; color: var(--faint); }
+  .msg .bubble {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 6px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .msg.me .bubble { background: var(--accent-soft); border-color: var(--accent-line); }
+
+  #detail { overflow: auto; padding: 18px 22px 40px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--dim); margin: 22px 0 8px; letter-spacing: .06em; text-transform: none; }
+  h2:first-child { margin-top: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  ul { margin: 0; padding-left: 18px; }
+  li { margin: 3px 0; }
+  .empty { color: var(--faint); }
+  .tag { font-size: 11px; color: var(--faint); margin-left: 6px; }
+  .promise .due { color: var(--accent); }
+  textarea, input[type=text], input[type=number], input[type=time] {
+    width: 100%;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 9px 11px;
+    font: inherit;
+    resize: vertical;
+  }
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.ghost { background: var(--panel); color: var(--dim); border: 1px solid var(--line); font-weight: 400; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .hint { color: var(--faint); font-size: 12px; margin-top: 6px; }
+  #toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: #fff; border: 1px solid var(--line); color: var(--text);
+    box-shadow: 0 8px 28px rgba(60, 45, 25, .16);
+    padding: 8px 16px; border-radius: 999px; font-size: 13px; opacity: 0;
+    transition: opacity .2s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+  details summary { cursor: pointer; color: var(--dim); font-size: 13px; }
+
+  /* 设置页 */
+  .set-group { margin-top: 18px; }
+  .set-group > h2 { margin-bottom: 6px; }
+  .set-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(120px, 260px);
+    gap: 12px;
+    align-items: center;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .set-row:last-child { border-bottom: 0; }
+  .set-row .lbl { font-size: 13px; }
+  .set-row .lbl .sub { display: block; color: var(--faint); font-size: 11px; line-height: 1.5; }
+  .set-row .ctl { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+  .set-row .ctl input[type=number] { width: 90px; padding: 5px 8px; }
+  .set-row .ctl input[type=time] { width: 120px; padding: 5px 8px; }
+  .set-row .ctl input[type=text] { padding: 5px 8px; }
+  .set-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  .rt { font-size: 10px; color: #8a5a12; border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 </style>
 </head>
 <body>
-
-<header class="topbar">
-  <div class="brand">
-    <div class="logo" aria-hidden="true">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-        <path d="M5 15c3.5-6 10.5-6 14 0"/><path d="M6 9h.01"/>
-      </svg>
-    </div>
-    <div class="brand-txt"><b>Dyu</b><span>我的小号</span></div>
-    <span class="conn-dot" id="connDot" data-state="idle" title="协议端连接状态"></span>
+<header>
+  <span class="name" id="self">Talkio</span>
+  <span class="badge" id="conn">连接中…</span>
+  <span class="badge" id="dry">dryRun</span>
+  <span class="spacer"></span>
+  <span class="badge" id="stats"></span>
+  <div class="tabs">
+    <button class="tab on" id="tabChat">会话</button>
+    <button class="tab" id="tabSet">设置</button>
   </div>
-
-  <div class="status-pills" id="pills">
-    <span class="pill" id="pillWs" data-state="idle" title="协议端（NapCat）连接状态"><i class="dot"></i>协议端</span>
-    <span class="pill" id="pillQq" data-state="idle" title="QQ 账号在线状态"><i class="dot"></i>QQ</span>
-    <span class="pill" id="pillUp" title="本次运行时长">运行 <b id="upTxt">—</b></span>
-    <span class="pill" id="pillIo" title="本次收发条数">收 <b id="inTxt">0</b> / 发 <b id="outTxt">0</b></span>
-    <span class="pill" id="pillSup" data-state="idle" title="守护进程"><i class="dot"></i><span id="supTxt">守护</span></span>
-  </div>
-
-  <div class="spacer"></div>
-
-  <div class="toolbar">
-    <button class="btn ghost" id="paletteBtn" title="搜索与命令（Ctrl+K）" aria-label="打开命令面板">
-      <span class="pal-key" style="font-family:var(--mono);font-size:10.5px;letter-spacing:.02em;border:1px solid var(--line-2);border-radius:5px;padding:1px 6px;color:var(--ink-2)">⌘K</span>
-      <svg class="pal-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    </button>
-    <button class="btn ghost" id="pauseBtn" title="暂停后不再自动回复任何消息">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" id="pauseIcon"><rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/></svg>
-      <span id="pauseTxt">暂停回复</span>
-    </button>
-    <button class="btn ghost" id="personaBtn" title="编辑人设">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/><path d="M8.5 13h7"/><path d="M8.5 17h4"/></svg>
-      <span>人设</span>
-    </button>
-    <button class="btn ghost" id="cfgBtn" title="调整行为参数">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9"/><path d="M17 6h3"/><path d="M4 12h4"/><path d="M12 12h8"/><path d="M4 18h9"/><path d="M17 18h3"/><circle cx="15" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg>
-      <span>调参</span>
-    </button>
-    <button class="btn ghost" id="voiceBtn" title="语音：音色试听、权限与触发情境">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
-      <span>语音</span>
-    </button>
-    <button class="btn ghost" id="restartBtn" title="重启小号进程">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-.6 4"/><path d="M20 4v7h-7"/></svg>
-    </button>
-    <button class="icon-btn" id="themeBtn" title="切换明暗" aria-label="切换主题">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" id="themeIcon"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8Z"/></svg>
-    </button>
-    <button class="icon-btn" id="inspToggle" title="详情面板" aria-label="切换详情面板">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
-    </button>
-  </div>
+  <button class="ghost" id="bindBtn" style="padding:4px 12px;border-radius:999px">绑定账号</button>
 </header>
 
-<div class="shell" id="shell" data-pane="list">
-  <aside class="rail">
-    <div class="rail-head">
-      <label class="search">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="q" type="search" placeholder="搜索会话 / QQ号" autocomplete="off" aria-label="搜索会话">
-        <kbd>⌘K</kbd>
-      </label>
-    </div>
-    <div class="filters" role="tablist" aria-label="会话筛选">
-      <button class="chip" role="tab" data-filter="all" aria-selected="true">全部 <em id="cAll">0</em></button>
-      <button class="chip" role="tab" data-filter="private" aria-selected="false">私聊</button>
-      <button class="chip" role="tab" data-filter="group" aria-selected="false">群聊</button>
-      <button class="chip" role="tab" data-filter="muted" aria-selected="false">免打扰</button>
-    </div>
-    <div class="chat-list" id="chats" role="listbox" aria-label="会话列表"></div>
-    <div class="rail-foot"><span id="modelTxt">—</span></div>
-  </aside>
+<main>
+  <div id="chats"></div>
+  <div id="detail">
+    <h2>选左边一个会话</h2>
+    <div class="card empty">左边列出最近的会话。点一行看聊天记录；它记得这个人什么，点记录上方的「它是谁」弹出来。人格和各项开关在顶上的「设置」里。</div>
+  </div>
+</main>
 
-  <main class="thread" id="thread">
-    <div class="thread-head">
-      <button class="icon-btn back-btn" id="backBtn" aria-label="返回会话列表">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>
-      </button>
-      <div class="ava" id="thAva" style="display:none"></div>
-      <div class="th-meta">
-        <h1 class="th-name" id="thName">选一个会话</h1>
-        <div class="th-sub" id="thSub">左边挑一个，或按 ⌘K 搜索</div>
-      </div>
-      <div class="th-actions">
-        <button class="icon-btn" id="muteBtn" title="免打扰" aria-label="切换免打扰" disabled>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.5 21a2 2 0 0 0 3 0"/></svg>
-        </button>
-        <button class="icon-btn" id="factsBtn" title="它的记忆" aria-label="查看记忆">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3"/><path d="M12 18v3"/><path d="m5.6 5.6 2.1 2.1"/><path d="m16.3 16.3 2.1 2.1"/><path d="M3 12h3"/><path d="M18 12h3"/><path d="m5.6 18.4 2.1-2.1"/><path d="m16.3 7.7 2.1-2.1"/><circle cx="12" cy="12" r="3.2"/></svg>
-        </button>
-        <button class="icon-btn insp-close" id="inspClose" title="关闭详情" aria-label="关闭详情">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
-        </button>
-      </div>
-    </div>
+<div id="toast"></div>
 
-    <div class="banner warn" id="pauseBanner" hidden>
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/></svg>
-      <span>已暂停：不会自动回复任何消息，手动发消息不受影响。</span>
-      <span class="spacer"></span>
-      <button id="resumeBtn">恢复回复</button>
-    </div>
-    <div class="banner bad" id="alertBanner" hidden>
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-      <span id="alertTxt"></span>
-      <span class="spacer"></span>
-      <button id="alertOpen">看日志</button>
-    </div>
-
-    <div class="stream" id="msgs" role="log" aria-live="polite" aria-label="对话内容"></div>
-    <button class="jump" id="jumpBtn" hidden>
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg>
-      回到底部
-    </button>
-
-    <div class="composer">
-      <div class="composer-box off" id="composerBox">
-        <label class="sr-only" for="sendInput">以这个号的身份发送消息</label>
-        <textarea id="sendInput" rows="1" placeholder="选一个会话再说话" disabled></textarea>
-        <div class="composer-bar">
-          <span class="kbd-hint"><kbd>Enter</kbd> 发送 <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行</span>
-          <span class="counter" id="counter"></span>
-          <button class="btn primary" id="sendBtn" disabled>发送</button>
-        </div>
-      </div>
-    </div>
-  </main>
-
-  <aside class="inspector" id="inspector" aria-label="详情">
-    <div class="insp-head" role="tablist" aria-label="详情分类">
-      <button class="tab" role="tab" data-tab="overview" aria-selected="true">概况</button>
-      <button class="tab" role="tab" data-tab="memory" aria-selected="false">记忆</button>
-      <button class="tab" role="tab" data-tab="feed" aria-selected="false">动态 <span class="badge" id="feedBadge"></span></button>
-      <button class="tab" role="tab" data-tab="logs" aria-selected="false">日志 <span class="badge" id="logBadge"></span></button>
-      <button class="icon-btn insp-x" id="inspX" title="关闭详情" aria-label="关闭详情">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-    <div class="insp-body">
-      <section class="panel" data-panel="overview"></section>
-      <section class="panel" data-panel="memory" hidden></section>
-      <section class="panel" data-panel="feed" hidden></section>
-      <section class="panel" data-panel="logs" hidden></section>
-    </div>
-  </aside>
+<div id="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><span class="t" id="modalTitle">它是谁</span><button class="ghost" id="modalClose" style="padding:3px 14px">关闭</button></div>
+    <div id="modalBody"></div>
+  </div>
 </div>
 
-<div class="scrim" id="scrim"></div>
-
-<dialog id="cfgDlg" aria-labelledby="cfgTitle">
-  <div class="dlg-head">
-    <div>
-      <h2 id="cfgTitle">调参</h2>
-      <div class="sub">行为参数保存后立即生效，不用重启</div>
-    </div>
-    <div class="spacer"></div>
-    <span class="hint" id="cfgDirty"></span>
-    <button class="btn ghost" id="cfgClose">关闭</button>
-    <button class="btn primary" id="cfgSave">保存</button>
-  </div>
-  <div class="dlg-body">
-    <nav class="set-nav" id="cfgNav" role="tablist" aria-label="参数分组"></nav>
-    <div class="set-panes" id="cfgPanes"></div>
-  </div>
-  <div class="dlg-foot">
-    <span class="hint" id="cfgPath"></span>
-    <div class="spacer"></div>
-    <button class="btn ghost" id="cfgReset">撤销改动</button>
-  </div>
-</dialog>
-
-<dialog id="voiceDlg" aria-labelledby="voiceTitle">
-  <div class="dlg-head">
-    <div>
-      <h2 id="voiceTitle">语音</h2>
-      <div class="sub" id="voiceSub">看看现在是什么状态</div>
-    </div>
-    <div class="spacer"></div>
-    <span class="hint" id="voiceDirty"></span>
-    <button class="btn ghost" id="voiceClose">关闭</button>
-    <button class="btn primary" id="voiceSave">保存</button>
-  </div>
-  <div class="vx-body" id="voiceBody"></div>
-  <div class="dlg-foot">
-    <span class="hint">改完保存立即生效，不用重启；试听不占一天配额，也不写缓存</span>
-  </div>
-</dialog>
-
-<dialog id="personaDlg" aria-labelledby="personaTitle">
-  <div class="dlg-head">
-    <div>
-      <h2 id="personaTitle">人设</h2>
-      <div class="sub">它就是这个人，写细节比写形容词有用</div>
-    </div>
-    <div class="spacer"></div>
-    <button class="btn ghost" id="personaClose">关闭</button>
-    <button class="btn primary" id="personaSave">保存</button>
-  </div>
-  <div class="persona-body">
-    <label class="sr-only" for="personaText">人设内容</label>
-    <textarea class="ta" id="personaText" spellcheck="false" placeholder="比如：叫大肥鱼，25 岁，说话短，爱抬杠，不用表情符号……"></textarea>
-    <div class="persona-meta">
-      <span id="personaCount">0 字</span>
-      <span class="sep">·</span>
-      <span id="personaDirty"></span>
-      <span class="spacer" style="flex:1"></span>
-      <span id="personaPath" style="font-family:var(--mono);font-size:10.5px"></span>
-    </div>
-  </div>
-</dialog>
-
-<dialog id="confirmDlg" aria-labelledby="confirmTitle">
-  <div class="dlg-head"><h2 id="confirmTitle">确认</h2></div>
-  <div class="confirm-body" id="confirmBody"></div>
-  <div class="dlg-foot">
-    <div class="spacer"></div>
-    <button class="btn ghost" id="confirmNo">取消</button>
-    <button class="btn danger" id="confirmYes">确认</button>
-  </div>
-</dialog>
-
-<dialog class="palette" id="paletteDlg" aria-label="命令面板">
-  <div class="pal-input">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="palInput" placeholder="搜索会话，或输入命令…" autocomplete="off" aria-label="命令面板输入" aria-controls="palList">
-    <span class="hint" style="font-size:11px">ESC</span>
-  </div>
-  <div class="pal-list" id="palList" role="listbox" aria-label="命令与会话"></div>
-  <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span></div>
-</dialog>
-
-<div class="toast" id="toast" role="status" aria-live="polite"><span class="ic" id="toastIc"></span><span id="toastTxt"></span></div>
-
 <script>
-(() => {
-'use strict';
-
-/* ============================================================
-   基础工具
-   ============================================================ */
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const pad = (n) => String(n).padStart(2, '0');
-const hhmm = (ts) => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const dayKey = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
-const dayLabel = (ts) => {
-  const d = new Date(ts), n = new Date();
-  const diff = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
-  if (diff === 0) return '今天';
-  if (diff === 1) return '昨天';
-  if (d.getFullYear() !== n.getFullYear()) return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
-};
-const shortDay = (ts) => {
-  if (!ts) return '';
-  const d = new Date(ts), n = new Date();
-  if (dayKey(ts) === dayKey(n.getTime())) return hhmm(ts);
-  if (d.getFullYear() !== n.getFullYear()) return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-};
-const dur = (ms) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return s + ' 秒';
-  if (s < 3600) return Math.floor(s / 60) + ' 分钟';
-  if (s < 86400) return Math.floor(s / 3600) + ' 小时 ' + Math.floor((s % 3600) / 60) + ' 分';
-  return Math.floor(s / 86400) + ' 天 ' + Math.floor((s % 86400) / 3600) + ' 时';
-};
-const rel = (at) => {
-  if (!at) return '还没收到';
-  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (s < 10) return '刚刚';
-  if (s < 60) return s + ' 秒前';
-  if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
-  if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
-  return Math.floor(s / 86400) + ' 天前';
-};
-const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+let current = null;
+let lastKey = null;
+let chatsByKey = {};
 
-const ICON = {
-  check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12.5 5 5L20 6.5"/></svg>',
-  alert: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></svg>',
-  info: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5h.01"/></svg>',
-  pause: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/></svg>',
-  play: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5v15l13-7.5-13-7.5Z"/></svg>',
-  bellOff: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-9.3-5"/><path d="M6.5 7A6 6 0 0 0 6 8c0 7-3 7-3 9h13"/><path d="m3 3 18 18"/></svg>',
-  doc: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/></svg>',
-  sliders: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 6h9"/><path d="M17 6h3"/><circle cx="15" cy="6" r="2"/><path d="M4 18h9"/><path d="M17 18h3"/><circle cx="15" cy="18" r="2"/></svg>',
-  restart: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-.6 4"/><path d="M20 4v7h-7"/></svg>',
-  theme: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8Z"/></svg>',
-  chat: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5Z"/></svg>',
-  brain: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3"/><path d="M12 18v3"/><circle cx="12" cy="12" r="3.2"/><path d="m5.6 5.6 2.1 2.1"/><path d="m16.3 16.3 2.1 2.1"/><path d="M3 12h3"/><path d="M18 12h3"/></svg>',
-  log: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4h14v16H5z"/><path d="M8 9h8"/><path d="M8 13h8"/><path d="M8 17h4"/></svg>',
-  inbox: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h4l1.5 2.5h5L16 13h4"/><path d="M5.5 5h13l1.5 8v6H4v-6l1.5-8Z"/></svg>',
-  plug: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5"/><path d="M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0V8Z"/><path d="M12 17v4"/></svg>',
-  sound: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>'
-};
-
-/* ============================================================
-   状态
-   ============================================================ */
-const LS = 'dyu.console.v2';
-const pref = {
-  theme: localStorage.getItem(LS + '.theme') || 'dark',
-  tab: localStorage.getItem(LS + '.tab') || 'overview',
-  filter: localStorage.getItem(LS + '.filter') || 'all',
-  chat: localStorage.getItem(LS + '.chat') || '',
-  insp: localStorage.getItem(LS + '.insp') !== '0'
-};
-
-const app = {
-  self: null,
-  paused: false,
-  chats: [],
-  activity: [],
-  model: '',
-  health: null,
-  selected: '',
-  query: '',
-  filter: pref.filter,
-  tab: pref.tab,
-  feedFilter: 'all',
-  feedScope: false,
-  loaded: false,
-  unreachable: false
-};
-
-const shell = $('shell');
-document.documentElement.dataset.theme = pref.theme;
-// 窄屏详情是覆盖层，别一进来就糊住内容
-if (pref.insp && window.innerWidth > 1180) shell.classList.add('insp-open');
-
-function openInsp() {
-  shell.classList.add('insp-open');
-  localStorage.setItem(LS + '.insp', '1');
-}
-function closeInsp() {
-  shell.classList.remove('insp-open');
-  localStorage.setItem(LS + '.insp', '0');
+// 顶部选项卡：会话 / 设置。设置整页占满，不再挤在会话页右边
+function setTab(which) {
+  $('tabChat').classList.toggle('on', which === 'chat');
+  $('tabSet').classList.toggle('on', which === 'settings');
+  document.querySelector('main').classList.toggle('wide', which === 'settings');
 }
 
-/* ============================================================
-   网络
-   ============================================================ */
+function placeholder() {
+  current = null;
+  document.querySelectorAll('.chat').forEach((el) => el.classList.remove('active'));
+  $('detail').innerHTML = '<h2>选左边一个会话</h2><div class="card empty">左边列出最近的会话。点一行看聊天记录；它记得这个人什么，点记录上方的「它是谁」弹出来。人格和各项开关在顶上的「设置」里。</div>';
+}
+
+function showSettingsTab() {
+  setTab('settings');
+  openSettings().catch((e) => toast(e.message));
+}
+
+function showChatTab() {
+  setTab('chat');
+  if (lastKey) openChat(lastKey).catch(() => placeholder());
+  else placeholder();
+}
+
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ago = (ts) => {
+  if (!ts) return '—';
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return '刚刚';
+  if (m < 60) return `${m} 分钟前`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} 小时前`;
+  return `${Math.round(h / 24)} 天前`;
+};
+const num = (n) => (n >= 10000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
 async function api(path, opts) {
-  const r = await fetch(path, Object.assign({ cache: 'no-store' }, opts));
-  if (!r.ok) {
-    let msg = `请求失败（${r.status}）`;
-    try { const j = await r.json(); if (j && j.error) msg = j.error; } catch { /* 非 JSON 响应 */ }
-    throw new Error(msg);
-  }
-  return r.json();
-}
-const post = (path, body) => api(path, {
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify(body || {})
-});
-
-/* ============================================================
-   Toast
-   ============================================================ */
-let toastTimer = null;
-function toast(msg, kind = 'ok') {
-  const t = $('toast');
-  $('toastTxt').textContent = msg;
-  $('toastIc').innerHTML = kind === 'error' ? ICON.alert : kind === 'warn' ? ICON.info : ICON.check;
-  t.dataset.kind = kind;
-  t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), kind === 'error' ? 4200 : 2200);
+  const res = await fetch(path, opts);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  return body;
 }
 
-/* ============================================================
-   头像
-   ============================================================ */
-function avaHue(name) {
-  let h = 0;
-  const s = String(name || '?');
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  // 收在暖色—青绿区间，避免和状态色撞
-  const palette = [28, 42, 14, 165, 190, 260, 320, 8];
-  return palette[h % palette.length];
-}
-function avaStyle(name) {
-  const hue = avaHue(name);
-  return `background:linear-gradient(155deg,hsl(${hue} 52% 76%),hsl(${hue} 44% 62%));color:#171208`;
-}
-const avaChar = (name) => { const s = String(name || '?').trim(); return s ? s[0] : '?'; };
-const avaHTML = (name, cls = '') => `<div class="ava ${cls}" style="${avaStyle(name)}" aria-hidden="true">${esc(avaChar(name))}</div>`;
-
-/* ============================================================
-   渲染：顶栏 / 状态
-   ============================================================ */
-function renderChrome() {
-  const h = app.health || {};
-  const online = !!h.wsOnline;
-  const qq = !!h.qqOnline;
-
-  const ws = $('pillWs');
-  ws.dataset.state = h.wsOnline === undefined ? 'idle' : online ? 'ok' : 'bad';
-  ws.lastChild.textContent = online ? '协议端 已连' : '协议端 断开';
-
-  const cd = $('connDot');
-  cd.dataset.state = h.wsOnline === undefined ? 'idle' : online ? 'ok' : 'bad';
-  cd.title = online ? '协议端已连接' : '协议端断开';
-
-  const qqEl = $('pillQq');
-  qqEl.dataset.state = h.qqOnline === undefined ? 'idle' : qq ? 'ok' : 'bad';
-  qqEl.lastChild.textContent = qq ? 'QQ 在线' : 'QQ 掉线';
-
-  $('upTxt').textContent = h.uptimeMs ? dur(h.uptimeMs) : '—';
-  $('inTxt').textContent = h.inbound ?? 0;
-  $('outTxt').textContent = h.outbound ?? 0;
-
-  const sup = $('pillSup');
-  if (h.supervisor) {
-    sup.dataset.state = 'ok';
-    $('supTxt').textContent = `守护 · 重启 ${h.supervisor.restarts}`;
-    sup.title = `守护进程 PID ${h.supervisor.pid}，已重启 ${h.supervisor.restarts} 次`;
-  } else if (h.supervisor === null) {
-    sup.dataset.state = 'bad';
-    $('supTxt').textContent = '无守护';
-    sup.title = '当前是直接启动的，崩了不会自动拉起。用 start.bat 启动才有守护。';
-  }
-
-  // 暂停
-  $('pauseBtn').classList.toggle('primary', app.paused);
-  $('pauseTxt').textContent = app.paused ? '已暂停' : '暂停回复';
-  $('pauseIcon').innerHTML = app.paused
-    ? '<path d="M7 4.5v15l13-7.5-13-7.5Z"/>'
-    : '<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>';
-  $('pauseBanner').hidden = !app.paused;
-
-  // 告警（24 小时内）
-  const alert = (app.health && app.health.alerts || []).at(-1);
-  const fresh = alert && Date.now() - alert.at < 86400000;
-  $('alertBanner').hidden = !fresh;
-  if (fresh) $('alertTxt').textContent = `${rel(alert.at)} · ${alert.message}`;
-
-  const logs = (app.health && app.health.errors || []);
-  $('logBadge').textContent = logs.length ? String(logs.length) : '';
-
-  if (app.self) {
-    $('modelTxt').textContent = app.model ? `模型 ${app.model}` : '未配置模型';
-    $('modelTxt').title = app.model || '';
-  }
-}
-
-/* ============================================================
-   渲染：会话列表
-   ============================================================ */
-function visibleChats() {
-  const q = app.query.trim().toLowerCase();
-  return app.chats.filter((c) => {
-    if (app.filter === 'private' && c.kind !== 'private') return false;
-    if (app.filter === 'group' && c.kind !== 'group') return false;
-    if (app.filter === 'muted' && !c.muted) return false;
-    if (!q) return true;
-    const last = (c.messages.at(-1) || {}).text || '';
-    return `${c.name} ${c.id} ${last}`.toLowerCase().includes(q);
-  });
-}
-
-function renderChats() {
-  const box = $('chats');
-  const list = visibleChats();
-  $('cAll').textContent = app.chats.length;
-
-  if (!app.loaded) {
-    box.innerHTML = Array.from({ length: 6 }, () => `
-      <div class="sk-item"><div class="a sk"></div>
-        <div class="l"><i class="sk" style="width:52%"></i><i class="sk" style="width:82%;height:8px"></i></div>
-      </div>`).join('');
-    return;
-  }
-
-  if (!list.length) {
-    box.innerHTML = `<div class="empty" style="padding:36px 16px">
-      <div class="ic">${ICON.inbox}</div>
-      <b>${app.query ? '没搜到会话' : app.filter === 'muted' ? '没有免打扰的会话' : '还没有任何会话'}</b>
-      <p>${app.query ? '换个关键词，或清空搜索框。' : app.filter !== 'all' ? '切回「全部」看看。' : '等它收到第一条消息，会话会自动出现在这里。'}</p>
-    </div>`;
-    return;
-  }
-
-  // 同名联系人（比如两个张三）追加号码尾数，否则分不清谁是谁
-  const nameCount = new Map();
-  for (const c of app.chats) nameCount.set(c.name, (nameCount.get(c.name) || 0) + 1);
-
-  box.innerHTML = list.map((c) => {
-    const last = c.messages.at(-1);
-    const preview = last ? (last.role === 'me' ? '我：' : c.kind === 'group' ? `${last.name}：` : '') + last.text : '还没有消息';
-    const dup = nameCount.get(c.name) > 1 ? `<span class="ci-dup">#${esc(String(c.id).slice(-4))}</span>` : '';
-    return `<button class="chat-item ${c.muted ? 'muted' : ''}" role="option"
-        aria-selected="${c.key === app.selected}" data-key="${esc(c.key)}">
-      ${avaHTML(c.name)}
-      <div class="ci-body">
-        <div class="ci-top">
-          <span class="ci-name">${esc(c.name)}</span>
-          ${dup}
-          <span class="tag">${c.kind === 'group' ? '群' : '私'}</span>
-          ${c.owner ? '<span class="tag owner">主人</span>' : ''}
-        </div>
-        <div class="ci-preview">${esc(preview)}</div>
-      </div>
-      <div class="ci-side">
-        <span class="ci-time">${c.lastActive ? shortDay(c.lastActive) : ''}</span>
-        ${c.muted ? `<span class="ci-mute" title="已免打扰">${ICON.bellOff}</span>` : ''}
-      </div>
-    </button>`;
-  }).join('');
-}
-
-/* ============================================================
-   渲染：对话
-   ============================================================ */
-const chatByKey = (key) => app.chats.find((c) => c.key === key) || null;
-
-let lastMsgSig = '';
-function renderThread() {
-  const chat = chatByKey(app.selected);
-  const stream = $('msgs');
-  const atBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 80;
-
-  if (!chat) {
-    $('thAva').style.display = 'none';
-    $('thName').textContent = app.unreachable ? '连不上小号进程' : '选一个会话';
-    $('thSub').textContent = app.unreachable
-      ? '控制台页面开着，但服务没响应'
-      : '左边挑一个，或按 ⌘K 搜索';
-    $('muteBtn').disabled = true;
-    $('muteBtn').classList.remove('on');
-    $('jumpBtn').hidden = true;
-    lastMsgSig = '';
-    stream.innerHTML = app.unreachable
-      ? `<div class="empty">
-          <div class="ic">${ICON.plug}</div>
-          <b>服务没响应</b>
-          <p>如果小号没在跑，先执行 <code>start.bat</code>；跑着的话检查它是否已退出。这个页面会自己重试。</p>
-        </div>`
-      : `<div class="empty">
-          <div class="ic">${ICON.inbox}</div>
-          <b>还没选会话</b>
-          <p>从左侧列表点一个会话，就能看到它和这个人说过什么、记得什么。也可以按 <code>⌘K</code> 直接搜。</p>
-        </div>`;
-    syncComposer();
-    return;
-  }
-
-  const avaEl = $('thAva');
-  avaEl.style.display = 'grid';
-  avaEl.style.cssText = avaStyle(chat.name);
-  avaEl.textContent = avaChar(chat.name);
-  $('thName').textContent = chat.name;
-  $('thSub').innerHTML = [
-    chat.kind === 'group' ? '群聊' : '私聊',
-    `${chat.turns} 轮对话`,
-    esc(chat.id),
-    chat.muted ? '<span style="color:var(--accent-fg)">免打扰</span>' : ''
-  ].filter(Boolean).join('<span class="sep" aria-hidden="true">·</span>');
-
-  $('muteBtn').disabled = false;
-  $('muteBtn').classList.toggle('on', !!chat.muted);
-  $('muteBtn').title = chat.muted ? '取消免打扰' : '设为免打扰（不再自动回复）';
-
-  const sig = `${chat.key}|${chat.messages.length}|${(chat.messages.at(-1) || {}).ts || 0}`;
-  if (sig !== lastMsgSig) {
-    lastMsgSig = sig;
-    const msgs = chat.messages || [];
-    if (!msgs.length) {
-      stream.innerHTML = `<div class="empty">
-        <div class="ic">${ICON.chat}</div>
-        <b>还没有对话记录</b>
-        <p>收到消息或它开口之后，这里就有内容了。</p>
-      </div>`;
-    } else {
-      let html = '<div class="stream-inner">';
-      let prevDay = '', prevRole = '', prevName = '', prevTs = 0;
-      for (const m of msgs) {
-        const dk = dayKey(m.ts);
-        if (dk !== prevDay) {
-          html += `<div class="day-sep"><span>${dayLabel(m.ts)}</span></div>`;
-          prevDay = dk; prevRole = ''; prevName = ''; prevTs = 0;
-        }
-        const out = m.role === 'me';
-        // 群里几个人接连说话时不能合并，否则看不出是谁说的
-        const grouped = m.role === prevRole && m.name === prevName && m.ts - prevTs < 180000;
-        html += `<div class="msg ${out ? 'out' : ''} ${grouped ? 'grouped' : ''}">
-          ${grouped ? '' : `<div class="msg-meta"><span class="who">${esc(out ? '我' : (m.name || '对方'))}</span><time>${hhmm(m.ts)}</time></div>`}
-          <div class="bubble" title="${esc(hhmm(m.ts))}">${esc(m.text)}</div>
-        </div>`;
-        prevRole = m.role; prevName = m.name; prevTs = m.ts;
-      }
-      html += '</div>';
-      stream.innerHTML = html;
-    }
-  }
-
-  if (atBottom || !stream.dataset.init) {
-    stream.dataset.init = '1';
-    // 字体/图片加载会改变高度，下一帧再贴一次底
-    const toBottom = () => { stream.scrollTop = stream.scrollHeight; };
-    toBottom();
-    requestAnimationFrame(toBottom);
-  }
-  syncComposer();
-}
-
-function syncComposer() {
-  const chat = chatByKey(app.selected);
-  const online = !!(app.health && app.health.wsOnline);
-  const input = $('sendInput');
-  const box = $('composerBox');
-  const can = !!chat && online;
-
-  input.disabled = !can;
-  $('sendBtn').disabled = !can;
-  box.classList.toggle('off', !can);
-
-  input.placeholder = !chat
-    ? '选一个会话再说话'
-    : !online
-      ? '协议端没连上，现在发不出去'
-      : chat.muted
-        ? '这个会话已免打扰，手动发送仍然可用'
-        : `以「${chat.name}」的身份说一句…`;
-
-  const n = input.value.length;
-  $('counter').textContent = n ? `${n} 字` : '';
-  $('counter').classList.toggle('over', n > 500);
-}
-
-/* ============================================================
-   渲染：右侧面板
-   ============================================================ */
-function renderInspector() {
-  const chat = chatByKey(app.selected);
-  const h = app.health || {};
-
-  // 概况
-  const pOv = document.querySelector('[data-panel="overview"]');
-  pOv.innerHTML = `
-    <div class="panel-sec">
-      <div class="panel-title">当前会话<span class="line"></span></div>
-      ${chat ? `
-        <div class="stat-grid">
-          <div class="stat"><span class="k">类型</span><b>${chat.kind === 'group' ? '群聊' : '私聊'}</b></div>
-          <div class="stat"><span class="k">轮次</span><b>${chat.turns}</b></div>
-          <div class="stat" style="grid-column:1/-1"><span class="k">${chat.kind === 'group' ? '群号' : 'QQ 号'}</span><b>${esc(chat.id)}</b></div>
-        </div>
-        <div class="kv">
-          <div class="kv-row"><span class="k">最后活跃</span><span class="v">${chat.lastActive ? rel(chat.lastActive) : '—'}</span></div>
-          <div class="kv-row"><span class="k">长期记忆</span><span class="v ${chat.facts.length ? 'accent' : ''}">${chat.facts.length} 条</span></div>
-          <div class="kv-row"><span class="k">自动回复</span><span class="v ${chat.muted ? 'bad' : 'ok'}">${chat.muted ? '已免打扰' : '跟随全局'}</span></div>
-          ${chat.owner ? '<div class="kv-row"><span class="k">身份</span><span class="v accent">主人</span></div>' : ''}
-        </div>`
-      : `<p class="hint">选一个会话，这里会显示它的资料和记忆。</p>`}
-    </div>
-
-    <div class="panel-sec">
-      <div class="panel-title">运行<span class="line"></span></div>
-      <div class="kv">
-        <div class="kv-row"><span class="k">状态</span><span class="v ${app.paused ? 'bad' : h.wsOnline ? 'ok' : ''}">${app.paused ? '已暂停' : h.wsOnline ? '运行中' : '未连接'}</span></div>
-        <div class="kv-row"><span class="k">运行时长</span><span class="v">${h.uptimeMs ? dur(h.uptimeMs) : '—'}</span></div>
-        <div class="kv-row"><span class="k">进程 PID</span><span class="v">${h.pid ?? '—'}</span></div>
-        <div class="kv-row"><span class="k">最后收</span><span class="v">${rel(h.lastInboundAt)}</span></div>
-        <div class="kv-row"><span class="k">最后发</span><span class="v">${rel(h.lastOutboundAt)}</span></div>
-        <div class="kv-row"><span class="k">本次收发</span><span class="v">${h.inbound ?? 0} / ${h.outbound ?? 0}</span></div>
-        <div class="kv-row"><span class="k">守护</span><span class="v ${h.supervisor ? 'ok' : 'bad'}">${h.supervisor ? '重启 ' + h.supervisor.restarts + ' 次' : '未启用'}</span></div>
-      </div>
-    </div>
-
-    <div class="panel-sec">
-      <div class="panel-title">操作<span class="line"></span></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn ghost" id="ovPause">${app.paused ? '恢复回复' : '暂停回复'}</button>
-        <button class="btn ghost" id="ovRestart">重启小号</button>
-      </div>
-    </div>`;
-
-  // 记忆
-  const pMem = document.querySelector('[data-panel="memory"]');
-  pMem.innerHTML = `
-    <div class="panel-title">它记得<span class="line"></span></div>
-    ${chat
-      ? (chat.facts.length
-          ? `<div class="facts">${chat.facts.slice().reverse().map((f) => `<div class="fact">${esc(f)}</div>`).join('')}</div>`
-          : `<p class="hint">还没有关于 ${esc(chat.name)} 的长期记忆。聊得多了、或者它主动存了东西之后，这里会出现。</p>`)
-      : '<p class="hint">选一个会话查看它的记忆。</p>'}`;
-
-  // 动态
-  const pFeed = document.querySelector('[data-panel="feed"]');
-  const typeMap = { incoming: '收', outgoing: '发', skip: '跳过', error: '出错' };
-  const onlyChat = !!app.feedScope && !!chat;
-  const filtered = app.activity.filter((a) =>
-    (app.feedFilter === 'all' || a.type === app.feedFilter) && (!onlyChat || a.key === chat.key));
-  const FEED_MAX = 60;
-  pFeed.innerHTML = `
-    <div class="panel-title">动态<span class="line"></span><span style="font-family:var(--mono);text-transform:none;letter-spacing:0;font-size:10.5px">最近 ${FEED_MAX} 条</span></div>
-    <div class="feed-filter" id="feedFilter">
-      ${['all', 'incoming', 'outgoing', 'skip', 'error'].map((f) =>
-        `<button class="chip" data-f="${f}" aria-selected="${app.feedFilter === f}">${f === 'all' ? '全部' : typeMap[f]}</button>`).join('')}
-      <button class="chip" data-scope="1" aria-selected="${onlyChat}" title="只显示当前选中会话的收发">只看本会话</button>
-    </div>
-    ${filtered.length
-      ? `<div class="feed">${filtered.slice().reverse().slice(0, FEED_MAX).map((a) => {
-          const txt = a.type === 'incoming' ? `${a.name}：${a.text}`
-            : a.type === 'outgoing' ? `我：${a.text}`
-            : a.type === 'skip' ? `跳过 · ${a.reason}`
-            : a.message;
-          return `<div class="feed-item" data-t="${a.type}"><span class="bar"></span><time>${hhmm(a.ts || Date.now())}</time><div class="txt">${esc(txt)}</div></div>`;
-        }).join('')}</div>`
-      : `<p class="hint">${app.feedFilter === 'all'
-          ? (onlyChat ? '这个会话最近没有记录。' : '还没有动态。')
-          : '这个分类下暂时没有记录。'}</p>`}`;
-
-  // 日志
-  const pLog = document.querySelector('[data-panel="logs"]');
-  const errs = (h.errors || []).slice().reverse();
-  pLog.innerHTML = `
-    <div class="panel-title">错误与告警<span class="line"></span></div>
-    ${errs.length
-      ? `<div class="feed">${errs.map((e) => `<div class="feed-item" data-t="error"><span class="bar"></span><time>${hhmm(e.at)}</time><div class="txt">${esc(e.message)}</div></div>`).join('')}</div>`
-      : `<div class="empty" style="padding:28px 10px"><div class="ic" style="width:34px;height:34px">${ICON.log}</div><b>没有错误</b><p>最近 12 条错误会出现在这里。</p></div>`}`;
-}
-
-function setTab(tab) {
-  app.tab = tab;
-  localStorage.setItem(LS + '.tab', tab);
-  document.querySelectorAll('.insp-head .tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
-  renderInspector();
-}
-
-/* ============================================================
-   渲染总入口
-   ============================================================ */
-function render() {
-  // 选中的会话没了就清掉
-  if (app.selected && !chatByKey(app.selected)) app.selected = '';
-  renderChrome();
-  renderChats();
-  renderThread();
-  renderInspector();
-  syncComposer();
-}
-
-/* ============================================================
-   数据加载
-   ============================================================ */
 async function loadState() {
-  try {
-    const j = await api('/api/state');
-    app.self = j.self;
-    app.paused = !!j.paused;
-    app.chats = j.chats || [];
-    app.activity = j.activity || [];
-    app.model = j.model || '';
-    app.unreachable = false;
-    app.loaded = true;
-    if (!app.selected) {
-      const saved = pref.chat && chatByKey(pref.chat);
-      app.selected = saved ? saved.key : (app.chats[0] ? app.chats[0].key : '');
-    }
-  } catch {
-    app.unreachable = true;
-    app.loaded = true;
-  }
-  render();
-}
+  const s = await api('/api/state');
+  $('self').textContent = s.self || 'Talkio';
+  const conn = $('conn');
+  conn.textContent = s.online ? '在线' : '离线';
+  conn.className = 'badge ' + (s.online ? 'on' : 'off');
+  const dry = $('dry');
+  dry.textContent = s.dryRun ? 'dryRun 开着（不发消息）' : '会真的发消息';
+  dry.className = 'badge ' + (s.dryRun ? 'dry' : 'off');
+  const mins = Math.round(s.uptimeMs / 60000);
+  $('stats').textContent = `${s.tenant}｜${mins < 60 ? mins + ' 分钟' : Math.floor(mins / 60) + ' 小时'}｜会话 ${s.counts.conversations}｜人 ${s.counts.people}｜绑定 ${s.counts.identities}`;
 
-async function loadHealth() {
-  try {
-    app.health = await api('/api/health');
-  } catch {
-    app.health = null;
-  }
-  renderChrome();
-  renderInspector();
-  syncComposer();
-}
+  chatsByKey = Object.fromEntries(s.chats.map((c) => [c.key, c]));
+  $('chats').innerHTML = s.chats.length
+    ? s.chats
+        .map(
+          (c) => `<div class="chat${current === c.key ? ' active' : ''}" data-key="${esc(c.key)}">
+      <div class="row1"><span class="who"><span class="chip${c.kind === 'group' ? ' g' : ''}">${c.kind === 'group' ? '群' : '私聊'}</span>${esc(c.name)}</span><span class="k">${c.messages} 条</span></div>
+      <div class="snippet">${esc(c.lastText) || '（还没有消息）'}</div>
+      <div class="k">${ago(c.lastActive)}${c.archived ? `｜归档 ${num(c.archived)} 条` : ''}</div>
+    </div>`,
+        )
+        .join('')
+    : '<div class="chat empty">还没有会话。让它收到一条消息就会出现在这里。</div>';
 
-/* ============================================================
-   交互：会话
-   ============================================================ */
-function selectChat(key, opts = {}) {
-  app.selected = key;
-  localStorage.setItem(LS + '.chat', key);
-  lastMsgSig = '';
-  $('msgs').dataset.init = '';
-  shell.dataset.pane = 'thread';
-  if (window.innerWidth <= 1180) closeInsp();
-  render();
-  if (opts.focus) $('sendInput').focus();
-}
-
-$('chats').addEventListener('click', (e) => {
-  const item = e.target.closest('.chat-item');
-  if (item) selectChat(item.dataset.key);
-});
-
-const streamEl = $('msgs');
-streamEl.addEventListener('scroll', () => {
-  $('jumpBtn').hidden = streamEl.scrollHeight - streamEl.scrollTop - streamEl.clientHeight < 240;
-});
-$('jumpBtn').addEventListener('click', () => {
-  streamEl.scrollTo({ top: streamEl.scrollHeight, behavior: 'smooth' });
-});
-
-$('q').addEventListener('input', (e) => {
-  app.query = e.target.value;
-  renderChats();
-});
-
-document.querySelector('.filters').addEventListener('click', (e) => {
-  const b = e.target.closest('.chip');
-  if (!b) return;
-  app.filter = b.dataset.filter;
-  localStorage.setItem(LS + '.filter', app.filter);
-  document.querySelectorAll('.filters .chip').forEach((c) => c.setAttribute('aria-selected', String(c.dataset.filter === app.filter)));
-  renderChats();
-});
-
-$('backBtn').addEventListener('click', () => { shell.dataset.pane = 'list'; });
-
-/* ============================================================
-   交互：暂停 / 静音 / 发送
-   ============================================================ */
-async function setPaused(next) {
-  try {
-    await post('/api/pause', { paused: next });
-    app.paused = next;
-    toast(next ? '已暂停：不会自动回复' : '已恢复回复', next ? 'warn' : 'ok');
-    render();
-    loadHealth();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
-}
-$('pauseBtn').addEventListener('click', () => setPaused(!app.paused));
-$('resumeBtn').addEventListener('click', () => setPaused(false));
-// 概况面板会随轮询重建，按钮用事件委托
-document.querySelector('[data-panel="overview"]').addEventListener('click', (e) => {
-  if (e.target.closest('#ovPause')) setPaused(!app.paused);
-  else if (e.target.closest('#ovRestart')) askRestart();
-});
-
-$('muteBtn').addEventListener('click', async () => {
-  const chat = chatByKey(app.selected);
-  if (!chat) return;
-  try {
-    await post('/api/mute', { key: chat.key, muted: !chat.muted });
-    toast(chat.muted ? '已取消免打扰' : '已设为免打扰');
-    await loadState();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
-});
-
-$('factsBtn').addEventListener('click', () => {
-  setTab('memory');
-  openInsp();
-});
-
-async function send() {
-  const text = $('sendInput').value.trim();
-  const chat = chatByKey(app.selected);
-  if (!text || !chat) return;
-  if ($('sendBtn').disabled) return;
-  $('sendBtn').disabled = true;
-  try {
-    await post('/api/send', { key: chat.key, text });
-    $('sendInput').value = '';
-    autoGrow();
-    syncComposer();
-    lastMsgSig = '';
-    await loadState();
-  } catch (err) {
-    toast(err.message, 'error');
-  } finally {
-    $('sendBtn').disabled = false;
-    $('sendInput').focus();
-  }
-}
-$('sendBtn').addEventListener('click', send);
-
-function autoGrow() {
-  const t = $('sendInput');
-  t.style.height = 'auto';
-  t.style.height = Math.min(t.scrollHeight, 160) + 'px';
-}
-$('sendInput').addEventListener('input', () => { autoGrow(); syncComposer(); });
-$('sendInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    send();
-  }
-});
-
-/* ============================================================
-   交互：重启确认
-   ============================================================ */
-function askRestart() {
-  const dlg = $('confirmDlg');
-  $('confirmTitle').textContent = '重启小号';
-  $('confirmBody').innerHTML = '重启大约需要 <b>3 秒</b>，正在说的话会被打断。<br>如果当前没有守护进程，重启不会自己回来。';
-  $('confirmYes').textContent = '重启';
-  $('confirmYes').onclick = async () => {
-    dlg.close();
-    try {
-      const j = await post('/api/restart', {});
-      toast(j.note || '正在重启…', 'warn');
-      setTimeout(loadHealth, 4000);
-    } catch (err) {
-      toast(err.message, 'error');
-    }
-  };
-  dlg.showModal();
-}
-$('restartBtn').addEventListener('click', askRestart);
-$('confirmNo').addEventListener('click', () => $('confirmDlg').close());
-
-$('alertOpen').addEventListener('click', () => {
-  setTab('logs');
-  openInsp();
-});
-
-/* ============================================================
-   面板：标签 / 展开
-   ============================================================ */
-document.querySelector('.insp-head').addEventListener('click', (e) => {
-  const b = e.target.closest('.tab');
-  if (b) setTab(b.dataset.tab);
-});
-document.querySelector('[data-panel="feed"]').addEventListener('click', (e) => {
-  if (e.target.closest('[data-scope]')) {
-    app.feedScope = !app.feedScope;
-    renderInspector();
-    return;
-  }
-  const b = e.target.closest('[data-f]');
-  if (!b) return;
-  app.feedFilter = b.dataset.f;
-  renderInspector();
-});
-$('inspToggle').addEventListener('click', () => {
-  if (shell.classList.contains('insp-open')) closeInsp();
-  else openInsp();
-});
-$('inspClose').addEventListener('click', closeInsp);
-$('inspX').addEventListener('click', closeInsp);
-$('scrim').addEventListener('click', closeInsp);
-
-/* ============================================================
-   主题
-   ============================================================ */
-$('themeBtn').addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  localStorage.setItem(LS + '.theme', next);
-  toast(next === 'dark' ? '已切到暗色' : '已切到亮色');
-});
-
-/* ============================================================
-   调参
-   ============================================================ */
-const GROUPS = [
-  {
-    id: 'group', name: '群聊', desc: '在群里有多爱说话。默认很克制，被叫到才开口。',
-    items: [
-      { p: 'behavior.group.atChance', t: 'prob', label: '@ 我时回复', hint: '被 @ 之后回应的概率' },
-      { p: 'behavior.group.nameMentionChance', t: 'prob', label: '叫名字时回复', hint: '有人喊「大肥鱼」之类的名字' },
-      { p: 'behavior.group.replyChance', t: 'prob', label: '随便插话', hint: '没 @ 也没叫名字时的插话概率' },
-      { p: 'behavior.group.cooldownSeconds', t: 'pair', label: '冷却时间', unit: '秒', hint: '两次主动开口之间至少隔多久' },
-      { p: 'behavior.group.maxPerTenMinutes', t: 'num', label: '十分钟上限', unit: '条', hint: '防止在群里刷屏' }
-    ]
-  },
-  {
-    id: 'private', name: '私聊', desc: '一对一的时候可以正常聊，但也留个上限。',
-    items: [
-      { p: 'behavior.private.replyChance', t: 'prob', label: '回复概率' },
-      { p: 'behavior.private.maxPerMinute', t: 'num', label: '每分钟上限', unit: '条' }
-    ]
-  },
-  {
-    id: 'humanize', name: '像人', desc: '节奏感是「像人」的关键，太整齐会露馅。',
-    items: [
-      { p: 'behavior.humanize.readDelay', t: 'pair', label: '阅读延迟', unit: 'ms', hint: '看到消息后先愣多久' },
-      { p: 'behavior.humanize.typingPerChar', t: 'pair', label: '打字速度', unit: 'ms/字' },
-      { p: 'behavior.humanize.typingMin', t: 'num', label: '最短输入时长', unit: 'ms' },
-      { p: 'behavior.humanize.typingMax', t: 'num', label: '最长输入时长', unit: 'ms' },
-      { p: 'behavior.humanize.betweenBubbles', t: 'pair', label: '两条之间', unit: 'ms', hint: '拆成多条时的停顿' },
-      { p: 'behavior.humanize.maxBubbles', t: 'num', label: '最多拆几条', unit: '条' },
-      { p: 'behavior.humanize.typoChance', t: 'prob', label: '打错字', hint: '偶尔手滑，然后补一句更正' },
-      { p: 'behavior.humanize.reactInsteadChance', t: 'prob', label: '只回表情', hint: '用表情回应，不打字' },
-      { p: 'behavior.humanize.nightSlowdown', t: 'seg', label: '夜间减速', min: 0.5, max: 3, step: 0.1, unit: '×' }
-    ]
-  },
-  {
-    id: 'proactive', name: '主动搭话', desc: '没人找它的时候，它会不会自己开口。',
-    items: [
-      { p: 'behavior.proactive.enabled', t: 'bool', label: '开启主动搭话' },
-      { p: 'behavior.proactive.gapMinutes', t: 'pair', label: '间隔', unit: '分钟' },
-      { p: 'behavior.proactive.maxUnanswered', t: 'num', label: '最多连发', unit: '条', hint: '没人理就不再追' },
-      { p: 'behavior.proactive.groups', t: 'bool', label: '群里也主动' },
-      { p: 'behavior.proactive.quietStart', t: 'time', label: '免打扰起' },
-      { p: 'behavior.proactive.quietEnd', t: 'time', label: '免打扰止' }
-    ]
-  },
-  {
-    id: 'presence', name: '作息', desc: '什么时候该睡、睡着了被叫醒会不会应。',
-    items: [
-      { p: 'behavior.presence.sleepStart', t: 'time', label: '睡觉' },
-      { p: 'behavior.presence.sleepEnd', t: 'time', label: '起床' },
-      { p: 'behavior.presence.sleepMentionChance', t: 'prob', label: '睡着被叫醒', hint: '半夜被叫到时回应的概率' }
-    ]
-  },
-  {
-    id: 'poke', name: '戳一戳', desc: '被人戳的时候的反应。',
-    items: [
-      { p: 'behavior.poke.enabled', t: 'bool', label: '开关' },
-      { p: 'behavior.poke.chance', t: 'prob', label: '戳回去' },
-      { p: 'behavior.poke.maxPerHour', t: 'num', label: '每小时上限', unit: '次' }
-    ]
-  },
-  {
-    id: 'stickers', name: '表情包', desc: '它自己的表情包库存。',
-    items: [
-      { p: 'behavior.stickers.enabled', t: 'bool', label: '开关' },
-      { p: 'behavior.stickers.chanceAfter', t: 'prob', label: '补一张概率' },
-      { p: 'behavior.stickers.minTextBetween', t: 'num', label: '最少间隔', unit: '条文字' }
-    ]
-  },
-  {
-    id: 'debug', name: '调试', desc: '排查问题时用，平时关着。',
-    items: [
-      { p: 'debug.logPrompts', t: 'bool', label: '记录 prompt', hint: '写到 .tmp/prompts.log' }
-    ]
-  }
-];
-
-const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
-function setPath(o, p, v) {
-  const ks = p.split('.');
-  let a = o;
-  for (let i = 0; i < ks.length - 1; i++) { if (a[ks[i]] == null || typeof a[ks[i]] !== 'object') a[ks[i]] = {}; a = a[ks[i]]; }
-  a[ks.at(-1)] = v;
-}
-
-let cfgData = null;
-let cfgGroup = 'group';
-let cfgDirty = false;
-
-function fmtVal(item, v) {
-  if (item.t === 'prob') return Math.round(Number(v) * 100) + '%';
-  if (item.unit === '×') return Number(v).toFixed(1) + '×';
-  return String(v);
-}
-
-function cfgRowHTML(item, val) {
-  const id = 'c_' + item.p.replace(/\W/g, '_');
-  const label = `<label class="set-label" for="${id}">${esc(item.label)}${item.hint ? `<small>${esc(item.hint)}</small>` : ''}</label>`;
-  const unit = item.unit ? `<span class="unit">${esc(item.unit)}</span>` : '';
-
-  if (item.t === 'bool') {
-    return `<div class="set-row">${label}
-      <div class="set-ctrl"><span class="switch">
-        <input type="checkbox" id="${id}" data-p="${item.p}" ${val ? 'checked' : ''}>
-        <span class="track"><span class="knob"></span></span>
-      </span><span class="hint" data-role="boolhint">${val ? '已开启' : '已关闭'}</span></div></div>`;
-  }
-  if (item.t === 'prob') {
-    return `<div class="set-row">${label}
-      <div class="set-ctrl">
-        <input type="range" id="${id}" data-p="${item.p}" data-kind="prob" min="0" max="1" step="0.01" value="${Number(val) || 0}">
-        <span class="out">${fmtVal(item, val || 0)}</span>
-      </div></div>`;
-  }
-  if (item.t === 'seg') {
-    return `<div class="set-row">${label}
-      <div class="set-ctrl">
-        <input type="range" data-p="${item.p}" data-kind="seg" min="${item.min}" max="${item.max}" step="${item.step}" value="${Number(val) || item.min}">
-        <input type="number" id="${id}" data-p="${item.p}" data-kind="segnum" min="${item.min}" max="${item.max}" step="${item.step}" value="${Number(val) || item.min}">
-        ${unit}
-      </div></div>`;
-  }
-  if (item.t === 'pair') {
-    const a = Array.isArray(val) ? val : [0, 0];
-    return `<div class="set-row">${label}
-      <div class="set-ctrl">
-        <input type="number" id="${id}" data-p="${item.p}" data-i="0" value="${a[0]}" step="1" aria-label="${esc(item.label)}下限">
-        <span class="tilde">~</span>
-        <input type="number" data-p="${item.p}" data-i="1" value="${a[1]}" step="1" aria-label="${esc(item.label)}上限">
-        ${unit}
-      </div></div>`;
-  }
-  if (item.t === 'time') {
-    return `<div class="set-row">${label}
-      <div class="set-ctrl">
-        <input type="text" id="${id}" data-p="${item.p}" data-kind="time" value="${esc(val ?? '')}" placeholder="HH:MM" maxlength="5" inputmode="numeric">
-        <span class="hint">用 24 小时制，比如 01:00</span>
-      </div></div>`;
-  }
-  return `<div class="set-row">${label}
-    <div class="set-ctrl">
-      <input type="number" id="${id}" data-p="${item.p}" value="${Number(val) || 0}" step="1">
-      ${unit}
-    </div></div>`;
-}
-
-function renderCfg(groupId = cfgGroup) {
-  cfgGroup = groupId;
-  $('cfgNav').innerHTML = GROUPS.map((g) =>
-    `<button role="tab" data-g="${g.id}" aria-selected="${g.id === groupId}">
-      ${esc(g.name)}<span class="dot"></span>
-    </button>`).join('');
-  $('cfgPanes').innerHTML = GROUPS.map((g) => `
-    <div class="cfg-pane" data-g="${g.id}" ${g.id === groupId ? '' : 'hidden'}>
-      <p class="set-intro">${esc(g.desc)}</p>
-      ${g.items.map((it) => cfgRowHTML(it, getPath(cfgData, it.p))).join('')}
-    </div>`).join('');
-
-  $('cfgPath').textContent = '改动写入 config.json';
-}
-
-async function openCfg() {
-  try {
-    cfgData = await api('/api/config');
-    cfgDirty = false;
-    $('cfgDirty').textContent = '';
-    $('cfgDirty').style.color = '';
-    renderCfg(cfgGroup);
-    $('cfgDlg').showModal();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
-}
-
-$('cfgBtn').addEventListener('click', openCfg);
-$('cfgClose').addEventListener('click', () => $('cfgDlg').close());
-$('cfgNav').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-g]');
-  if (!b) return;
-  document.querySelectorAll('#cfgNav button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.g === b.dataset.g)));
-  document.querySelectorAll('.cfg-pane').forEach((p) => { p.hidden = p.dataset.g !== b.dataset.g; });
-  cfgGroup = b.dataset.g;
-});
-
-$('cfgPanes').addEventListener('input', (e) => {
-  const el = e.target;
-  if (!el.dataset.p) return;
-  const kind = el.dataset.kind;
-
-  if (kind === 'time') {
-    el.classList.toggle('invalid', !!el.value && !/^([01]\d|2[0-3]):[0-5]\d$/.test(el.value));
-  }
-  if (kind === 'prob') {
-    const out = el.parentElement.querySelector('.out');
-    if (out) out.textContent = Math.round(Number(el.value) * 100) + '%';
-  }
-  if (kind === 'seg') {
-    const num = el.parentElement.querySelector('.set-ctrl input[type=number]');
-    if (num) num.value = el.value;
-  }
-  if (kind === 'segnum') {
-    const rng = el.parentElement.querySelector('input[type=range]');
-    if (rng) rng.value = el.value;
-  }
-  if (el.type === 'checkbox') {
-    const hint = el.parentElement.parentElement.querySelector('[data-role="boolhint"]');
-    if (hint) hint.textContent = el.checked ? '已开启' : '已关闭';
-  }
-  markCfgDirty();
-});
-
-function markCfgDirty() {
-  cfgDirty = true;
-  $('cfgDirty').textContent = '有未保存的改动';
-  $('cfgDirty').style.color = 'var(--accent-fg)';
-}
-
-function collectCfg() {
-  const patch = {};
-  document.querySelectorAll('#cfgPanes [data-p]').forEach((el) => {
-    const p = el.dataset.p;
-    const top = p.split('.')[0];
-    const rest = p.split('.').slice(1).join('.');
-    if (!patch[top]) patch[top] = {};
-
-    if (el.type === 'checkbox') { setPath(patch[top], rest, el.checked); return; }
-    if (el.dataset.i != null) {
-      const cur = getPath(patch[top], rest) ?? getPath(cfgData, p) ?? [0, 0];
-      const arr = Array.isArray(cur) ? [...cur] : [0, 0];
-      arr[Number(el.dataset.i)] = Number(el.value);
-      setPath(patch[top], rest, arr);
-      return;
-    }
-    if (el.dataset.kind === 'segnum') return; // 由 range 负责写入，避免重复
-    if (el.type === 'range' || el.type === 'number') { setPath(patch[top], rest, Number(el.value)); return; }
-    setPath(patch[top], rest, el.value.trim());
+  document.querySelectorAll('.chat[data-key]').forEach((el) => {
+    el.onclick = () => openChat(el.dataset.key);
   });
-  return patch;
 }
 
-$('cfgSave').addEventListener('click', async () => {
-  const patch = collectCfg();
-  const bad = document.querySelector('#cfgPanes input.invalid');
-  if (bad) { toast('时间格式不对，用 HH:MM', 'error'); bad.focus(); return; }
-  try {
-    const j = await post('/api/config', patch);
-    toast(j.note || '已保存，立即生效');
-    $('cfgDlg').close();
-    loadState();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
-});
+function personOf(key) {
+  // p:10001 → qq:10001。**只对私聊成立**：群 key 是 g:<群号>，
+  // 记忆是按人记的，没有"这个群"那份；以前这里一律拼 qq:<后缀>，于是群号被当成 QQ 号去查（查出来当然是空的）。
+  return key.startsWith('p:') ? `qq:${key.slice(2)}` : '';
+}
 
-$('cfgReset').addEventListener('click', async () => {
-  try {
-    cfgData = await api('/api/config');
-    renderCfg(cfgGroup);
-    cfgDirty = false;
-    $('cfgDirty').textContent = '';
-    toast('已还原');
-  } catch (err) { toast(err.message, 'error'); }
-});
-
-$('cfgDlg').addEventListener('cancel', (e) => {
-  if (cfgDirty) { e.preventDefault(); toast('有未保存的改动，再按一次关闭或点保存', 'warn'); }
-});
-
-/* ============================================================
-   语音
-   ============================================================ */
-let vxData = null;   // /api/voice 的原始结果（含音色清单）
-let vx = null;       // 正在编辑的副本
-let vxDirty = false;
-let vxUrl = '';
-const vxAudio = new Audio();
-
-const SIT_LABEL = { night: '深夜', comfort: '对方难受', goodnight: '说晚安', request: '你让它发' };
-const PROV_LABEL = { auto: '自动', volc: '火山', edge: 'Edge' };
-const GROUP_LABEL = {
-  role: '角色扮演 · 情绪最浓，最不像播报',
-  daily: '日常女声',
-  male: '男声',
-  fun: '配音搞怪',
+const when = (ts) => {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
-const GROUP_ORDER = ['role', 'daily', 'male', 'fun'];
-let vxQuery = '';
 
-function vxCardHTML(p) {
-  return `
-    <div class="vx-card" data-spk="${esc(p.id)}" role="button" tabindex="0"
-         aria-selected="${vx.volc.voiceType === p.id}">
-      <span class="n">${esc(p.name)}<em>${p.gender}</em>
-        <span class="vx-drama" title="情绪张力 ${p.drama}/3，越高越不像播报">${[1, 2, 3].map((i) => `<i class="${i <= p.drama ? 'on' : ''}"></i>`).join('')}</span>
-      </span>
-      <span class="d">${esc(p.note)}</span>
-      <button class="vx-play" type="button" data-play="${esc(p.id)}" title="试听 ${esc(p.name)}"
-              aria-label="试听 ${esc(p.name)}">▶</button>
+function msgHtml(m) {
+  const mine = m.role === 'me';
+  const who = mine ? '我' : m.name || '对方';
+  return `<div class="msg${mine ? ' me' : ''}">
+      <div class="head"><span class="nm">${esc(who)}</span> ${when(m.ts)}${m.src === 'archive' ? '<span class="src">归档</span>' : ''}</div>
+      <div class="bubble">${esc(m.text)}</div>
     </div>`;
 }
 
-function vxCardsHTML() {
-  const q = vxQuery.trim().toLowerCase();
-  const list = q
-    ? vxData.presets.filter((p) => `${p.name}${p.note}${p.id}`.toLowerCase().includes(q))
-    : vxData.presets;
-  if (!list.length) {
-    return `<div class="vx-foot-note">没有匹配「${esc(q)}」的音色。试试：御姐、病娇、温柔、少女、男。</div>`;
-  }
-  return GROUP_ORDER.map((g) => {
-    const items = list.filter((p) => p.group === g);
-    if (!items.length) return '';
-    return `<div class="vx-sub">${GROUP_LABEL[g]} · ${items.length}</div>
-      <div class="vx-grid">${items.map(vxCardHTML).join('')}</div>`;
-  }).join('');
-}
+let histKey = null;
+let histOldest = 0;
 
-/** 语气区：三个情境各一条指令 + 全局附加 + 语速/音量 */
-function vxToneSecHTML() {
-  const d = vxData;
-  const rows = ['request', 'night', 'comfort', 'goodnight'].map((k) => {
-    const def = d.defaultTones?.[k] ?? '';
-    const custom = Boolean(vx.tones?.[k]);
-    return `<div class="vx-tone">
-      <div class="h"><b>${SIT_LABEL[k]}</b><span class="tag" data-tone-tag="${k}">${custom ? '你自己写的' : '内置默认'}</span>
-        ${custom ? `<button type="button" data-tone-reset="${k}">恢复默认</button>` : ''}</div>
-      <textarea data-tone="${k}" data-custom="${custom}" maxlength="200"
-        aria-label="${SIT_LABEL[k]}的语气指令">${esc(vx.tones?.[k] || def)}</textarea>
-    </div>`;
-  }).join('');
-
-  const pct = Math.round((vx.volc.speedRatio ?? 1) * 100);
-  return `
-  <section class="vx-sec">
-    <div class="vx-head">语气<span class="vx-tip">2.0 的「指令遵循」· 不念出来，也不计费</span></div>
-    ${rows}
-    <div class="vx-row" style="align-items:start;padding-top:10px">
-      <span class="lbl">所有语音都加</span>
-      <div><input class="vx-input" id="vxToneAll" maxlength="120" value="${esc(vx.tone || '')}"
-        placeholder="比如：像跟熟人聊天，别念稿子" aria-label="全局附加语气"></div>
-    </div>
-    <div class="vx-row">
-      <span class="lbl">语速</span>
-      <div class="vx-slider">
-        <input type="range" id="vxSpeed" min="70" max="130" step="1" value="${pct}" aria-label="语速">
-        <span class="val" id="vxSpeedVal">${pct}%</span>
-      </div>
-    </div>
-    <div class="vx-row">
-      <span class="lbl">音量</span>
-      <div class="vx-slider">
-        <input type="range" id="vxLoud" min="-50" max="50" step="1" value="${vx.loudnessRate ?? 0}" aria-label="音量">
-        <span class="val" id="vxLoudVal">${vx.loudnessRate ?? 0}</span>
-      </div>
-    </div>
-    <div class="vx-foot-note">同一句话，把语气改掉再点 ▶ 试听，差别很直观。AI 味多半不是音色不行，是「照着稿子念」——这一段就是治这个的。</div>
-  </section>`;
-}
-
-function vxDirtyOn() {
-  vxDirty = true;
-  $('voiceDirty').textContent = '未保存';
-  $('voiceDirty').style.color = 'var(--accent-fg)';
-}
-function vxDirtyOff() {
-  vxDirty = false;
-  $('voiceDirty').textContent = '';
-  $('voiceDirty').style.color = '';
-}
-
-function vxSwitchRow(key, label, hint) {
-  return `<div class="set-row">
-    <label class="set-label" for="vx_${key}">${label}${hint ? `<small>${hint}</small>` : ''}</label>
-    <div class="set-ctrl"><span class="switch">
-      <input type="checkbox" id="vx_${key}" data-vx="${key}" ${vx[key] ? 'checked' : ''}>
-      <span class="track"><span class="knob"></span></span>
-    </span></div></div>`;
-}
-
-function vxBodyHTML() {
-  const d = vxData;
-  const usd = Math.min(d.usage ?? 0, vx.maxPerDay);
-  const auth = d.hasKey ? `API Key ${d.keyHint}` : d.hasOldAuth ? '旧版 APP ID + Token' : '没配';
-
-  const cardOf = vxCardHTML;
-
-  return `
-  <section class="vx-sec">
-    <div class="vx-head">状态<span class="vx-tip">它自己还能发 ${Math.max(0, vx.maxPerDay - (d.usage ?? 0))} 条</span></div>
-    <div class="vx-stats">
-      <div class="stat"><span class="k">现在用的引擎</span><b>${PROV_LABEL[vx.provider] ?? vx.provider}</b></div>
-      <div class="stat"><span class="k">今天已发</span><b>${usd} / ${vx.maxPerDay} 条</b></div>
-      <div class="stat"><span class="k">语音缓存</span><b>${d.cache.count} 条 · ${(d.cache.bytes / 1048576).toFixed(1)}MB</b></div>
-      <div class="stat"><span class="k">火山凭证</span><b>${esc(auth)}</b></div>
-    </div>
-    ${d.hasKey || d.hasOldAuth ? '' : '<div class="vx-foot-note">现在只有免费的 Edge 在跑。想更像真人：火山控制台拿一把 API Key，填进 .env 的 VOLC_TTS_API_KEY（改完要重启一次）。</div>'}
-  </section>
-
-  <section class="vx-sec">
-    <div class="vx-head">开关与权限</div>
-    <div class="vx-switch-grid">
-      ${vxSwitchRow('enabled', '语音总开关', '关掉就永远打字')}
-      ${vxSwitchRow('ownerOnly', '只对你发', '别人私聊它也只打字')}
-      ${vxSwitchRow('privateOnly', '群里不发', '群里语音最招人烦')}
-      ${vxSwitchRow('quietFallback', '失败不出声', '合成失败静默退回文字')}
-    </div>
-    <div class="vx-row">
-      <span class="lbl">用哪个引擎</span>
-      <div class="vx-seg" id="vxProv">
-        ${['auto', 'volc', 'edge'].map((k) => `<button type="button" data-prov="${k}" aria-selected="${vx.provider === k}">${PROV_LABEL[k]}</button>`).join('')}
-      </div>
-    </div>
-    <div class="vx-foot-note">「自动」= 配了火山就走火山，火山挂了自动退回 Edge；选死某个引擎就不会互相兜底。</div>
-  </section>
-
-  <section class="vx-sec">
-    <div class="vx-head">你开口，它就出声<span class="vx-tip">主路 · 不看时间，也不吃下面的每日上限</span></div>
-    <div class="vx-switch-grid" style="grid-template-columns:1fr">
-      ${vxSwitchRow('onRequest', '我要就发', '一句「发条语音」/「说给我听」直接发过去')}
-    </div>
-    <div class="vx-foot-note">打开后：私聊里你说<code>发条语音</code><code>用语音回我</code><code>说给我听</code>，它就真发一条，不用等到深夜，也不算进每日配额。它偶尔忘了用语音，也会被系统按语音发出去。关掉就只剩下面那几种场合，全靠它自己判断。</div>
-  </section>
-
-  <section class="vx-sec">
-    <div class="vx-head">它自己判断的场合<span class="vx-tip">可选 · 都不勾就只在你要的时候发</span></div>
-    <div class="vx-row">
-      <span class="lbl">情境</span>
-      <div class="vx-chips" id="vxSits">
-        ${['night', 'comfort', 'goodnight'].map((k) => `<button class="chip" type="button" data-sit="${k}" aria-selected="${vx.situations.includes(k)}">${SIT_LABEL[k]}</button>`).join('')}
-      </div>
-    </div>
-    <div class="vx-row">
-      <span class="lbl">深夜时段</span>
-      <div class="vx-inline">
-        <input class="num" id="vxNightStart" value="${esc(vx.nightStart)}" maxlength="5" aria-label="深夜开始时间">
-        <span class="hint">到</span>
-        <input class="num" id="vxNightEnd" value="${esc(vx.nightEnd)}" maxlength="5" aria-label="深夜结束时间">
-        <span class="hint">跨零点也行</span>
-      </div>
-    </div>
-    <div class="vx-row">
-      <span class="lbl">配额与长度</span>
-      <div class="vx-inline">
-        <span class="hint">一天最多</span>
-        <input type="number" class="num" id="vxMax" min="1" max="100" value="${vx.maxPerDay}" aria-label="每天最多几条">
-        <span class="hint">条</span>
-        <span class="hint" style="margin-left:10px">超过</span>
-        <input type="number" class="num" id="vxChars" min="10" max="300" value="${vx.maxChars}" aria-label="超过多少字不念">
-        <span class="hint">字不念</span>
-      </div>
-    </div>
-  </section>
-
-  ${vxToneSecHTML()}
-
-  <section class="vx-sec">
-    <div class="vx-head">音色<span class="vx-tip">火山 2.0 · 点卡片选中，点 ▶ 试听</span></div>
-    ${d.envOverride?.voiceType ? `<div class="vx-foot-note" style="color:var(--accent-fg)">注意：.env 里写了 VOLC_TTS_VOICE=${esc(d.envOverride.voiceType)}，它的优先级更高，在这里改了不会生效。把那行注释掉再回来改。</div>` : ''}
-    <div class="vx-tools">
-      <div class="grow"><input class="vx-input" id="vxText" value="晚安，早点睡，明天记得吃早饭。" maxlength="60" aria-label="试听用的句子" placeholder="试听念什么"></div>
-      <button class="btn ghost" type="button" id="vxPlayCur">试听当前音色</button>
-      <button class="btn ghost" type="button" id="vxPlayRaw" title="不带语气指令，听裸音色，好跟上面那条对比">裸音色对比</button>
-    </div>
-    <div class="vx-tools">
-      <div class="grow"><input class="vx-input" id="vxSearch" value="${esc(vxQuery)}" placeholder="搜：御姐 / 病娇 / 温柔 / 男声 …" aria-label="搜索音色"></div>
-    </div>
-    <div id="vxVoices">${vxCardsHTML()}</div>
-    <div class="vx-foot-note">换音色只影响后面新合成的句子，已经发出去的不变。右边三个点＝情绪张力，越满越不像播报。</div>
-  </section>
-
-  <section class="vx-sec">
-    <div class="vx-head">Edge 兜底音色<span class="vx-tip">火山挂掉时用这条腿，免费</span></div>
-    <div class="vx-tools">
-      <div class="grow">
-        <select class="vx-input" id="vxEdge" aria-label="Edge 音色">
-          ${d.edgeVoices.map((e) => `<option value="${esc(e.id)}" ${vx.edge.voice === e.id ? 'selected' : ''}>${esc(e.name)}（${esc(e.id)}）</option>`).join('')}
-        </select>
-      </div>
-      <button class="btn ghost" type="button" id="vxPlayEdge">试听 Edge</button>
-    </div>
-  </section>`;
-}
-
-function vxSub() {
-  if (!vx.enabled) return '关着 —— 它只会打字';
-  const spk = vxData.presets.find((p) => p.id === vx.volc.voiceType);
-  const voice = spk ? spk.name : vx.volc.voiceType;
-  if (vx.provider === 'edge') return `只用 Edge（免费 · ${vx.edge.voice}）`;
-  if (vx.provider === 'volc') return vxData.hasKey || vxData.hasOldAuth ? `只用火山 · ${voice}` : '只用火山，但凭证还没配';
-  return vxData.hasKey || vxData.hasOldAuth ? `火山 2.0 · ${voice} → Edge 兜底` : `Edge 朗读（免费 · 没配火山）`;
-}
-
-function renderVoice() {
-  $('voiceBody').innerHTML = vxBodyHTML();
-  $('voiceSub').textContent = vxSub();
-}
-
-async function openVoice() {
-  try {
-    vxData = await api('/api/voice');
-    vx = JSON.parse(JSON.stringify(vxData.voice));
-    // 老配置文件里没有这几个字段，兜个底
-    vx.tones = { night: '', comfort: '', goodnight: '', ...(vx.tones || {}) };
-    vx.tone = vx.tone || '';
-    vx.loudnessRate = vx.loudnessRate ?? 0;
-    vxQuery = '';
-    vxDirtyOff();
-    renderVoice();
-    $('voiceDlg').showModal();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
-}
-
-/* —— 试听 —— */
-function vxPaint(btn, state) {
-  // 小圆按钮换符号；工具条上的长按钮只加 loading 态，别把文字吞掉
-  if (btn.classList.contains('vx-play')) {
-    btn.dataset.state = state;
-    btn.textContent = state === 'load' ? '…' : state === 'play' ? '■' : '▶';
+async function loadHistory(key, before, older) {
+  const h = await api(`/api/history?key=${encodeURIComponent(key)}&limit=60${before ? `&before=${before}` : ''}`);
+  if (histKey !== key) return; // 中途点了别的会话
+  const box = $('msgs');
+  const html = h.messages.map(msgHtml).join('');
+  if (older) {
+    const keep = box.scrollHeight - box.scrollTop;
+    box.insertAdjacentHTML('afterbegin', html);
+    box.scrollTop = box.scrollHeight - keep;
   } else {
-    btn.classList.toggle('busy', state === 'load');
-    btn.toggleAttribute('disabled', state === 'load');
+    box.innerHTML = html || '<div class="empty">这里还没有消息</div>';
+    box.scrollTop = box.scrollHeight;
   }
-}
-function vxResetPlays() {
-  document.querySelectorAll('.vx-play').forEach((b) => vxPaint(b, ''));
-  document.querySelectorAll('#vxPlayCur, #vxPlayEdge, #vxPlayRaw').forEach((b) => vxPaint(b, ''));
+  histOldest = h.messages.length ? h.messages[0].ts : histOldest;
+  const from = h.archive.from ? when(h.archive.from) : '';
+  $('histHint').textContent = `内存 ${h.stored} 条（进 prompt 只看最后 ${h.windowSize} 条）｜归档 ${h.archive.lines} 条${from ? `（${from} 起）` : ''}`;
+  const btn = $('more');
+  btn.disabled = !h.hasMore;
+  btn.textContent = h.hasMore ? '加载更早' : '到头了';
 }
 
-async function vxPlay(btn, payload) {
-  if (btn.dataset.state === 'play') {
-    vxAudio.pause();
-    vxPaint(btn, '');
-    return;
+// ── 记忆弹窗 ────────────────────────────────────────────────
+// 以前这四块常驻在会话页右半边，把聊天记录挤成一条窄缝；现在点「它是谁」弹出来。
+function memoryBody(kind, id, person, mem) {
+  const listOf = (items, render) => (items.length ? `<ul>${items.map(render).join('')}</ul>` : '<div class="empty">空的</div>');
+  if (kind === 'group')
+    return `<div class="card"><div class="hint">这是群聊（群号 ${esc(id)}），没有"这个群"的记忆 —— 记忆是按人记的，群里每个人各一份。想看某个人的画像，在 QQ 里对他发 <code>/记忆</code>。</div></div>`;
+
+  return `<h2>画像 ${mem?.profile?.length ?? 0} 行${mem?.rewrittenAt ? `，上次重写 ${ago(mem.rewrittenAt)}` : ''}（version ${mem?.version ?? 0}）</h2>
+    <div class="card">${listOf(mem?.profile ?? [], (l) => `<li>${esc(l.text)}<span class="tag">${esc(l.type)}</span></li>`)}</div>
+
+    <h2>另外记着的</h2>
+    <div class="card">${listOf(mem?.facts ?? [], (f) => `<li>${esc(f.text)}<span class="tag">${esc(f.type)}｜${esc(f.confidence)}</span></li>`)}</div>
+
+    <h2>答应过的事</h2>
+    <div class="card promise">${listOf(mem?.promises ?? [], (p) => `<li>${esc(p.text)}${p.dueAt ? ` <span class="due">（${new Date(p.dueAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）</span>` : ''}<span class="tag">${esc(p.status)}</span></li>`)}</div>
+
+    <h2>别碰这些</h2>
+    <div class="card">${listOf(mem?.taboos ?? [], (t) => `<li>${esc(t.text)}</li>`)}</div>`;
+}
+
+async function openMemory(key) {
+  const kind = key.startsWith('g:') ? 'group' : 'private';
+  const id = key.slice(2);
+  const name = chatsByKey[key]?.name || id;
+  const person = personOf(key);
+  const mem = person ? await api(`/api/memory?person=${encodeURIComponent(person)}`).catch(() => null) : null;
+  $('modalTitle').textContent = kind === 'group' ? `它是谁 —— 群 ${name}` : `它是谁 —— ${person}`;
+  $('modalBody').innerHTML = memoryBody(kind, id, person, mem);
+  $('modal').hidden = false;
+}
+
+function closeModal() { $('modal').hidden = true; }
+
+async function openChat(key) {
+  current = key;
+  lastKey = key;
+  histKey = key;
+  histOldest = 0;
+  document.querySelectorAll('.chat').forEach((el) => el.classList.toggle('active', el.dataset.key === key));
+  const kind = key.startsWith('g:') ? 'group' : 'private';
+  const id = key.slice(2);
+  const name = chatsByKey[key]?.name || id;
+
+  $('detail').innerHTML = `
+    <h2>${kind === 'group' ? `群 —— ${esc(name)}（群号 ${esc(id)}）` : `${esc(name)}（QQ ${esc(id)}）`}</h2>
+    <div class="bar">
+      <button class="ghost" id="memBtn">它是谁</button>
+      <span class="hint" style="margin:0">${kind === 'group' ? '群聊 —— 记忆按人记，这里只说清楚这一点' : '点开看它记得这个人什么'}</span>
+    </div>
+
+    <h2>聊天记录</h2>
+    <div class="card">
+      <div class="row" style="margin:0 0 10px"><button class="ghost" id="more" disabled>读记录中…</button><span class="hint" id="histHint"></span></div>
+      <div class="msgs" id="msgs"><div class="empty">读记录中…</div></div>
+    </div>
+
+    <h2>让它说一句</h2>
+    <div class="card">
+      <input type="text" id="say" placeholder="从 ${esc(key)} 发出去（dryRun 时只打日志）" />
+      <div class="row"><button id="send">发</button><span class="hint">走的是同一条出站链路，不是模拟</span></div>
+    </div>
+  `;
+
+  loadHistory(key, 0, false).catch((e) => {
+    $('msgs').innerHTML = `<div class="empty">读不到记录：${esc(e.message)}</div>`;
+  });
+  $('more').onclick = () => {
+    if ($('more').disabled) return;
+    loadHistory(key, histOldest, true).catch((e) => toast('失败：' + e.message));
+  };
+  $('memBtn').onclick = () => openMemory(key).catch((e) => toast('读不到记忆：' + e.message));
+
+  $('say').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('send').click(); });
+  $('send').onclick = async () => {
+    const text = $('say').value.trim();
+    if (!text) return;
+    $('send').disabled = true;
+    try {
+      await api('/api/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, text }) });
+      toast('发出去了');
+      $('say').value = '';
+      loadState();
+      loadHistory(key, 0, false).catch(() => {});
+    } catch (e) { toast('失败：' + e.message); }
+    $('send').disabled = false;
+  };
+}
+
+function ctlHtml(s) {
+  const p = esc(s.path);
+  if (s.kind === 'bool') return `<input type="checkbox" data-set="${p}" ${s.value ? 'checked' : ''}>`;
+  if (s.kind === 'number')
+    return `<input type="number" data-set="${p}" value="${esc(s.value)}"${s.min !== undefined ? ` min="${s.min}"` : ''}${s.max !== undefined ? ` max="${s.max}"` : ''}><span class="hint" style="margin:0">${esc(s.unit || '')}</span>`;
+  if (s.kind === 'time') return `<input type="time" data-set="${p}" value="${esc(s.value || '00:00')}">`;
+  if (s.kind === 'range') {
+    const [a, b] = Array.isArray(s.value) ? s.value : [0, 0];
+    return `<input type="number" data-set="${p}" value="${esc(a)}"><span class="hint" style="margin:0">~</span><input type="number" data-set="${p}" value="${esc(b)}"><span class="hint" style="margin:0">${esc(s.unit || '')}</span>`;
   }
-  vxResetPlays();
-  vxPaint(btn, 'load');
-  const text = ($('vxText')?.value || '').trim() || '晚安，早点睡。';
-  // 试听也要带上语气和语速，否则听到的是"不带你设置"的裸音色，等于白听
-  const body = { text, ...payload };
-  if (body.provider !== 'edge') {
-    const raw = Boolean(payload.raw);
-    delete body.raw;
-    body.tone = raw ? '' : vx.tones?.goodnight || vxData.defaultTones?.goodnight || '';
-    body.situation = 'goodnight';
-    body.speedRatio = vx.volc.speedRatio;
-  }
+  if (s.kind === 'list') return `<textarea rows="3" data-set="${p}">${esc((s.value || []).join('\n'))}</textarea>`;
+  return `<input type="text" data-set="${p}" value="${esc(s.value ?? '')}">`;
+}
+
+const setSpecs = new Map();
+
+// 存一项就写盘：设置页没有"整体保存"按钮，改哪项存哪项，失败就退回原值让人看见
+async function saveSetting(row) {
+  const spec = setSpecs.get(row.dataset.path);
+  if (!spec) return;
+  const inputs = [...row.querySelectorAll('[data-set]')];
+  let value;
+  if (spec.kind === 'bool') value = inputs[0].checked;
+  else if (spec.kind === 'range') value = inputs.map((i) => Number(i.value));
+  else if (spec.kind === 'number') value = Number(inputs[0].value);
+  else value = inputs[0].value;
+  row.style.opacity = '.55';
   try {
-    const r = await fetch('/api/voice/preview', {
+    const r = await api('/api/settings', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ path: spec.path, value }),
     });
-    if (!r.ok) {
-      let msg = `试听失败（${r.status}）`;
-      try { const j = await r.json(); if (j && j.error) msg = j.error; } catch { /* 非 JSON */ }
-      throw new Error(msg);
+    toast(r.restart ? '存了，重启后彻底生效' : '存了，立刻生效');
+    if (spec.kind === 'secret') inputs[0].value = r.value;
+    if (['debug.dryRun', 'behavior.names', 'behavior.owner'].includes(spec.path)) loadState().catch(() => {});
+  } catch (e) {
+    toast('没存上：' + e.message);
+  }
+  row.style.opacity = '';
+}
+
+async function openSettings() {
+  current = null;
+  document.querySelectorAll('.chat').forEach((el) => el.classList.remove('active'));
+  const data = await api('/api/settings');
+  const persona = await api('/api/persona').catch(() => null);
+
+  setSpecs.clear();
+  for (const s of data.settings) setSpecs.set(s.path, s);
+  const groups = [];
+  for (const s of data.settings) {
+    let g = groups.find((x) => x.name === s.group);
+    if (!g) groups.push((g = { name: s.group, items: [] }));
+    g.items.push(s);
+  }
+
+  const rowsOf = (items) =>
+    items
+      .map(
+        (s) => `<div class="set-row" data-path="${esc(s.path)}">
+        <div class="lbl">${esc(s.label)} ${s.restart ? '<span class="rt">重启后生效</span>' : ''}${s.hint ? `<span class="sub">${esc(s.hint)}</span>` : ''}</div>
+        <div class="ctl">${ctlHtml(s)}</div>
+      </div>`,
+      )
+      .join('');
+
+  $('detail').innerHTML = `
+    <h2>人格（persona.md）</h2>
+    <div class="card">
+      <div class="hint" style="margin:0 0 8px">${esc(persona?.path || 'data/persona.md')} —— 存了就生效，下一句就用新的</div>
+      <textarea id="persona" rows="16"></textarea>
+      <div class="row"><button id="savePersona">保存人格</button><span class="hint" id="personaMeta"></span></div>
+    </div>
+
+    ${groups
+      .map(
+        (g) => `<div class="set-group"><h2>${esc(g.name)}</h2><div class="card" style="padding:0">${rowsOf(g.items)}</div></div>`,
+      )
+      .join('')}
+
+    <div class="hint" style="margin-top:16px">配置文件 ${esc(data.path)} —— 改一项存一项，写盘后立刻生效；标「重启后生效」的那几项要重启进程。</div>
+  `;
+
+  if (persona) {
+    $('persona').value = persona.raw;
+    $('personaMeta').textContent = `${persona.raw.length} 字符`;
+  }
+
+  $('savePersona').onclick = async () => {
+    try {
+      const r = await api('/api/persona', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: $('persona').value }),
+      });
+      $('personaMeta').textContent = `${r.chars} 字符`;
+      toast('人格已保存');
+    } catch (e) {
+      toast('失败：' + e.message);
     }
-    const blob = await r.blob();
-    if (vxUrl) URL.revokeObjectURL(vxUrl);
-    vxUrl = URL.createObjectURL(blob);
-    vxAudio.src = vxUrl;
-    vxAudio.onended = () => vxPaint(btn, '');
-    await vxAudio.play();
-    vxPaint(btn, 'play');
-  } catch (err) {
-    vxPaint(btn, '');
-    toast(err.message, 'error');
-  }
+  };
+
+  document.querySelectorAll('.set-row').forEach((row) => {
+    row.querySelectorAll('[data-set]').forEach((el) => el.addEventListener('change', () => saveSetting(row)));
+  });
 }
 
-$('voiceBtn').addEventListener('click', openVoice);
-$('voiceClose').addEventListener('click', () => { vxAudio.pause(); $('voiceDlg').close(); });
-$('voiceDlg').addEventListener('cancel', (e) => {
-  if (vxDirty) { e.preventDefault(); toast('有未保存的改动，再按一次关闭或点保存', 'warn'); }
-});
+async function openBind() {
+  setTab('chat');
+  current = null;
+  document.querySelectorAll('.chat').forEach((el) => el.classList.remove('active'));
+  const data = await api('/api/identities');
+  const rows = data.identities.length
+    ? data.identities
+        .map(
+          (i) => `<li>${esc(i.channel)}：${esc(i.displayName || i.externalId)} <span class="tag">→ ${esc(i.personId)}</span>
+        <button class="ghost" data-unbind="${esc(i.channel)}|${esc(i.externalId)}" style="margin-left:8px;padding:1px 8px;font-size:12px">解绑</button></li>`,
+        )
+        .join('')
+    : '<li class="empty">还没有绑定过的账号</li>';
 
-$('voiceBody').addEventListener('click', (e) => {
-  const play = e.target.closest('[data-play]');
-  if (play) {
-    e.stopPropagation();
-    vxPlay(play, { speaker: play.dataset.play, provider: 'volc' });
-    return;
-  }
-  const card = e.target.closest('.vx-card');
-  if (card) {
-    vx.volc.voiceType = card.dataset.spk;
-    document.querySelectorAll('.vx-card').forEach((c) => c.setAttribute('aria-selected', String(c === card)));
-    $('voiceSub').textContent = vxSub();
-    vxDirtyOn();
-    return;
-  }
-  const prov = e.target.closest('[data-prov]');
-  if (prov) {
-    vx.provider = prov.dataset.prov;
-    document.querySelectorAll('#vxProv button').forEach((b) => b.setAttribute('aria-selected', String(b === prov)));
-    const eng = document.querySelector('.vx-stats .stat b');
-    if (eng) eng.textContent = PROV_LABEL[vx.provider] ?? vx.provider;
-    $('voiceSub').textContent = vxSub();
-    vxDirtyOn();
-    return;
-  }
-  if (e.target.closest('#vxPlayCur')) { vxPlay($('vxPlayCur'), { speaker: vx.volc.voiceType, provider: 'volc' }); return; }
-  if (e.target.closest('#vxPlayRaw')) { vxPlay($('vxPlayRaw'), { speaker: vx.volc.voiceType, provider: 'volc', raw: true }); return; }
-  if (e.target.closest('#vxPlayEdge')) { vxPlay($('vxPlayEdge'), { edgeVoice: $('vxEdge').value, provider: 'edge' }); return; }
-  const reset = e.target.closest('[data-tone-reset]');
-  if (reset) {
-    const k = reset.dataset.toneReset;
-    vx.tones[k] = '';
-    const ta = document.querySelector(`[data-tone="${k}"]`);
-    if (ta) {
-      ta.value = vxData.defaultTones?.[k] ?? '';
-      ta.dataset.custom = 'false';
-    }
-    const tag = document.querySelector(`[data-tone-tag="${k}"]`);
-    if (tag) tag.textContent = '内置默认';
-    reset.remove();
-    vxDirtyOn();
-    return;
-  }
-  const sit = e.target.closest('[data-sit]');
-  if (sit) {
-    const k = sit.dataset.sit;
-    vx.situations = vx.situations.includes(k) ? vx.situations.filter((x) => x !== k) : [...vx.situations, k];
-    sit.setAttribute('aria-selected', String(vx.situations.includes(k)));
-    vxDirtyOn();
-    return;
-  }
-  if (e.target.closest('#vxPlayCur')) { vxPlay($('vxPlayCur'), { speaker: vx.volc.voiceType, provider: 'volc' }); return; }
-  if (e.target.closest('#vxPlayRaw')) { vxPlay($('vxPlayRaw'), { speaker: vx.volc.voiceType, provider: 'volc', raw: true }); return; }
-  if (e.target.closest('#vxPlayEdge')) { vxPlay($('vxPlayEdge'), { edgeVoice: $('vxEdge').value, provider: 'edge' }); return; }
-});
+  const st = await api('/api/state').catch(() => null);
+  const ownerList = Array.isArray(st?.owner) ? st.owner : [];
+  const claimRow = (data.claimCodes ?? []).length
+    ? `<div class="hint">认领码：${data.claimCodes
+        .map((c) => `<code>${esc(c.code)}</code>（${Math.ceil((c.leftSeconds ?? 0) / 60)} 分钟）`)
+        .join('、')} —— 在 QQ 私聊发 <code>/认领 那个码</code></div>`
+    : '';
 
-$('voiceBody').addEventListener('change', (e) => {
-  const t = e.target;
-  if (t.dataset.vx) {
-    vx[t.dataset.vx] = t.checked;
-    if (t.dataset.vx === 'enabled') $('voiceSub').textContent = vxSub();
-    vxDirtyOn();
-    return;
-  }
-  if (t.id === 'vxEdge') { vx.edge.voice = t.value; vxDirtyOn(); }
-});
+  const pending = (data.pending ?? []).length
+    ? data.pending
+        .map(
+          (c) => `<li><code>${esc(c.code)}</code> → ${esc(c.personId)} <span class="tag">${Math.ceil((c.leftSeconds ?? 0) / 60)} 分钟后过期</span>
+        <button class="ghost" data-cancel="${esc(c.code)}" style="margin-left:8px;padding:1px 8px;font-size:12px">作废</button></li>`,
+        )
+        .join('')
+    : '<li class="empty">没有待用的口令</li>';
 
-$('voiceBody').addEventListener('input', (e) => {
-  const t = e.target;
-  if (t.id === 'vxNightStart') { vx.nightStart = t.value; vxDirtyOn(); }
-  else if (t.id === 'vxNightEnd') { vx.nightEnd = t.value; vxDirtyOn(); }
-  else if (t.id === 'vxMax') { vx.maxPerDay = Number(t.value) || vx.maxPerDay; vxDirtyOn(); }
-  else if (t.id === 'vxChars') { vx.maxChars = Number(t.value) || vx.maxChars; vxDirtyOn(); }
-  else if (t.id === 'vxToneAll') { vx.tone = t.value; vxDirtyOn(); }
-  else if (t.id === 'vxSearch') {
-    vxQuery = t.value;
-    const box = $('vxVoices');
-    if (box) box.innerHTML = vxCardsHTML();
-    return;
-  } else if (t.dataset.tone) {
-    // 跟内置默认一字不差的，就存空（= 继续用默认），以后改默认能跟着变
-    const k = t.dataset.tone;
-    const def = vxData.defaultTones?.[k] ?? '';
-    vx.tones[k] = t.value.trim() === def.trim() ? '' : t.value;
-    const custom = Boolean(vx.tones[k]);
-    t.dataset.custom = String(custom);
-    const tag = document.querySelector(`[data-tone-tag="${k}"]`);
-    if (tag) tag.textContent = custom ? '你自己写的' : '内置默认';
-    vxDirtyOn();
-  } else if (t.id === 'vxSpeed') {
-    vx.volc.speedRatio = Number(t.value) / 100;
-    const v = $('vxSpeedVal');
-    if (v) v.textContent = t.value + '%';
-    vxDirtyOn();
-  } else if (t.id === 'vxLoud') {
-    vx.loudnessRate = Number(t.value);
-    const v = $('vxLoudVal');
-    if (v) v.textContent = t.value === '0' ? '标准' : t.value;
-    vxDirtyOn();
-  }
-});
+  $('detail').innerHTML = `
+    <h2>主人（谁能下指令）</h2>
+    <div class="card">
+      <div class="hint">主人不是”关系”，是权限：只有主人能用 <code>/记忆</code> <code>/忘</code> <code>/reset</code> <code>/绑定</code>。全新部署时这里可能是空的 —— 空的时候谁都没权限，所以要认领一次。</div>
+      <div class="row"><strong style="flex:1">${ownerList.length ? ownerList.map((o) => `<code>${esc(o)}</code>`).join('、') : '（还没有主人）'}</strong>
+        <button id="claimBtn">认领码</button></div>
+      <div id="claimBox" class="hint">${claimRow}</div>
+    </div>
 
-$('voiceSave').addEventListener('click', async () => {
-  const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
-  if (!hhmm.test(vx.nightStart) || !hhmm.test(vx.nightEnd)) {
-    toast('深夜时段要用 HH:MM', 'error');
-    return;
-  }
-  if (!vx.situations.length && !vx.onRequest) {
-    toast('情境没选、也没开「我要就发」，那它永远不会发语音', 'warn');
-  }
-  try {
-    const j = await post('/api/voice', {
-      voice: {
-        enabled: vx.enabled,
-        provider: vx.provider,
-        ownerOnly: vx.ownerOnly,
-        privateOnly: vx.privateOnly,
-        quietFallback: vx.quietFallback,
-        onRequest: vx.onRequest,
-        situations: vx.situations,
-        nightStart: vx.nightStart,
-        nightEnd: vx.nightEnd,
-        maxPerDay: vx.maxPerDay,
-        maxChars: vx.maxChars,
-        tones: vx.tones,
-        tone: vx.tone,
-        loudnessRate: vx.loudnessRate,
-        volc: { voiceType: vx.volc.voiceType, resourceId: vx.volc.resourceId, speedRatio: vx.volc.speedRatio },
-        edge: { voice: vx.edge.voice },
-      },
-    });
-    vxData.status = j.status ?? vxData.status;
-    vxDirtyOff();
-    toast('语音设置已保存，立即生效');
-    loadState();
-  } catch (err) {
-    toast(err.message, 'error');
-  }
-});
+    <h2>绑定账号（把 QQ 和 App 认成同一个人）</h2>
+    <div class="card">
+      <div class="hint">流程：这里生成一个 8 位口令（10 分钟有效、一次性）→ 在 QQ 里发 <code>/绑定 那个口令</code> → 两边就并成一个人，记忆合成一份。</div>
+      <div class="hint">身份 id 由服务端生成（<code>app:xxxxxx</code>），不支持自己指定 —— 否则谁能打开这个页面，谁就能骗到"挂到主人名下"的口令。</div>
+      <div class="row"><button id="genCode">生成口令</button></div>
+      <div id="codeBox" class="hint"></div>
+    </div>
 
-/* ============================================================
-   人设
-   ============================================================ */
-let personaOrig = '';
-$('personaBtn').addEventListener('click', async () => {
-  try {
-    const j = await api('/api/persona');
-    personaOrig = j.text || '';
-    $('personaText').value = personaOrig;
-    $('personaCount').textContent = personaOrig.length + ' 字';
-    $('personaDirty').textContent = '';
-    $('personaDlg').showModal();
-    $('personaText').focus();
-  } catch (err) { toast(err.message, 'error'); }
-});
-$('personaText').addEventListener('input', () => {
-  const n = $('personaText').value.length;
-  $('personaCount').textContent = n + ' 字';
-  const dirty = $('personaText').value !== personaOrig;
-  $('personaDirty').textContent = dirty ? '未保存' : '';
-  $('personaDirty').style.color = dirty ? 'var(--accent-fg)' : '';
-});
-$('personaClose').addEventListener('click', () => $('personaDlg').close());
-$('personaSave').addEventListener('click', async () => {
-  const text = $('personaText').value;
-  if (!text.trim()) { toast('人设不能为空', 'error'); return; }
-  try {
-    await post('/api/persona', { text });
-    personaOrig = text;
-    $('personaDirty').textContent = '';
-    toast('人设已保存，下一句就用新的');
-    $('personaDlg').close();
-  } catch (err) { toast(err.message, 'error'); }
-});
-$('personaText').addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); $('personaSave').click(); }
-});
+    <h2>还没用掉的口令</h2>
+    <div class="card"><ul>${pending}</ul></div>
 
-/* ============================================================
-   命令面板
-   ============================================================ */
-let palItems = [], palIndex = 0;
+    <h2>已经挂上的账号</h2>
+    <div class="card"><ul>${rows}</ul></div>
+  `;
 
-const COMMANDS = [
-  { id: 'pause', label: () => app.paused ? '恢复回复' : '暂停回复', hint: '全局', icon: ICON.pause, run: () => setPaused(!app.paused) },
-  { id: 'persona', label: () => '编辑人设', hint: '人设', icon: ICON.doc, run: () => $('personaBtn').click() },
-  { id: 'cfg', label: () => '调整参数', hint: '调参', icon: ICON.sliders, run: openCfg },
-  { id: 'voice', label: () => '语音与音色', hint: '试听 / 权限', icon: ICON.sound, run: openVoice },
-  { id: 'theme', label: () => document.documentElement.dataset.theme === 'dark' ? '切到亮色' : '切到暗色', hint: '外观', icon: ICON.theme, run: () => $('themeBtn').click() },
-  { id: 'mute', label: () => { const c = chatByKey(app.selected); return c && c.muted ? '取消当前会话免打扰' : '当前会话免打扰'; }, hint: '会话', icon: ICON.bellOff, run: () => $('muteBtn').click(), needChat: true },
-  { id: 'restart', label: () => '重启小号', hint: '进程', icon: ICON.restart, run: askRestart },
-  { id: 'logs', label: () => '看错误日志', hint: '详情', icon: ICON.log, run: () => { setTab('logs'); openInsp(); } }
-];
+  $('claimBtn').onclick = async () => {
+    try {
+      const c = await api('/api/claim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) });
+      $('claimBox').innerHTML = `认领码：<strong style="font-size:20px;letter-spacing:.14em;color:var(--accent)">${esc(c.code)}</strong>
+        <br>10 分钟内有效。在 QQ <b>私聊</b>里发：<code>/认领 ${esc(c.code)}</code> —— 发的人就成为主人。`;
+    } catch (e) { toast('失败：' + e.message); }
+  };
 
-function openPalette() {
-  const dlg = $('paletteDlg');
-  $('palInput').value = '';
-  palIndex = 0;
-  buildPalette('');
-  if (!dlg.open) dlg.showModal();
-  $('palInput').focus();
+  $('genCode').onclick = async () => {
+    try {
+      const c = await api('/api/bind', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const left = Math.max(0, Math.round((c.expiresAt - Date.now()) / 60000));
+      $('codeBox').innerHTML = `口令：<strong style="font-size:20px;letter-spacing:.14em;color:var(--accent)">${esc(c.code)}</strong>
+        <br>这个口令会把发它的人挂到 <code>${esc(c.personId)}</code> 名下，10 分钟内有效（约 ${left} 分钟）。在 QQ 里发：<code>/绑定 ${esc(c.code)}</code>`;
+    } catch (e) { toast('失败：' + e.message); }
+  };
+
+  document.querySelectorAll('[data-cancel]').forEach((el) => {
+    el.onclick = async () => {
+      try {
+        await api('/api/bind/cancel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: el.dataset.cancel }) });
+        toast('作废了');
+        openBind();
+      } catch (e) { toast('失败：' + e.message); }
+    };
+  });
+
+  document.querySelectorAll('[data-unbind]').forEach((el) => {
+    el.onclick = async () => {
+      const [channel, externalId] = el.dataset.unbind.split('|');
+      try {
+        await api('/api/unbind', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, externalId }) });
+        toast('解开了');
+        openBind();
+        loadState();
+      } catch (e) { toast('失败：' + e.message); }
+    };
+  });
 }
 
-function buildPalette(q) {
-  const query = q.trim().toLowerCase();
-  const cmds = COMMANDS.filter((c) => (!c.needChat || app.selected) && (!query || c.label().toLowerCase().includes(query) || (c.hint || '').toLowerCase().includes(query)));
-  const chats = app.chats.filter((c) => !query || `${c.name} ${c.id}`.toLowerCase().includes(query)).slice(0, 8);
-  palItems = [
-    ...cmds.map((c) => ({ kind: 'cmd', cmd: c })),
-    ...chats.map((c) => ({ kind: 'chat', chat: c }))
-  ];
-  if (palIndex >= palItems.length) palIndex = 0;
+$('bindBtn').onclick = () => openBind().catch((e) => toast(e.message));
+$('tabChat').onclick = () => showChatTab();
+$('tabSet').onclick = () => showSettingsTab();
+$('modalClose').onclick = () => closeModal();
+$('modal').onclick = (e) => { if (e.target === $('modal')) closeModal(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
-  let html = '';
-  if (cmds.length) {
-    html += '<div class="pal-group">命令</div>';
-    html += cmds.map((c) => {
-      const idx = palItems.findIndex((x) => x.kind === 'cmd' && x.cmd.id === c.id);
-      return `<button class="pal-item" role="option" data-i="${idx}" aria-selected="${idx === palIndex}">
-        <span class="ic">${c.icon}</span><span class="t">${esc(c.label())}</span><span class="s">${esc(c.hint || '')}</span>
-      </button>`;
-    }).join('');
-  }
-  if (chats.length) {
-    html += '<div class="pal-group">会话</div>';
-    html += chats.map((c) => {
-      const idx = palItems.findIndex((x) => x.kind === 'chat' && x.chat.key === c.key);
-      return `<button class="pal-item" role="option" data-i="${idx}" aria-selected="${idx === palIndex}">
-        <span class="ava" style="${avaStyle(c.name)}">${esc(avaChar(c.name))}</span>
-        <span class="t">${esc(c.name)}</span>
-        <span class="s">${c.kind === 'group' ? '群' : '私'} · ${esc(c.id)}</span>
-      </button>`;
-    }).join('');
-  }
-  if (!palItems.length) html = '<div class="empty" style="padding:30px 10px"><b>没有匹配项</b><p>换个关键词试试。</p></div>';
-  $('palList').innerHTML = html;
-
-  const active = $('palList').querySelector('[aria-selected="true"]');
-  if (active) active.scrollIntoView({ block: 'nearest' });
-}
-
-function palActivate() {
-  const item = palItems[palIndex];
-  if (!item) return;
-  $('paletteDlg').close();
-  if (item.kind === 'cmd') item.cmd.run();
-  else selectChat(item.chat.key, { focus: true });
-}
-
-$('palInput').addEventListener('input', (e) => { palIndex = 0; buildPalette(e.target.value); });
-$('palInput').addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    palIndex = Math.min(palItems.length - 1, palIndex + 1);
-    buildPalette($('palInput').value);
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    palIndex = Math.max(0, palIndex - 1);
-    buildPalette($('palInput').value);
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    palActivate();
-  }
+loadState().catch((e) => {
+  $('chats').innerHTML = `<div class="chat empty">${esc(e.message)}</div>`;
 });
-$('palList').addEventListener('click', (e) => {
-  const b = e.target.closest('.pal-item');
-  if (!b) return;
-  palIndex = Number(b.dataset.i);
-  palActivate();
-});
-$('paletteBtn').addEventListener('click', openPalette);
-
-document.addEventListener('keydown', (e) => {
-  const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
-
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    if ($('paletteDlg').open) $('paletteDlg').close();
-    else openPalette();
-    return;
-  }
-  if (e.key === 'Escape') {
-    // 弹窗的 Esc 交给 <dialog> 自己处理（调参会弹「未保存」提醒）
-    if (document.querySelector('dialog[open]')) return;
-    if (document.activeElement === $('q')) { $('q').value = ''; $('q').dispatchEvent(new Event('input')); $('q').blur(); }
-    return;
-  }
-  if (typing) return;
-
-  // J/K 在会话之间移动，Enter 进入
-  if (e.key === '/' ) {
-    e.preventDefault();
-    $('q').focus();
-    return;
-  }
-  if (e.key === '?') { e.preventDefault(); openPalette(); return; }
-  if (e.key === 'j' || e.key === 'k') {
-    const list = visibleChats();
-    if (!list.length) return;
-    e.preventDefault();
-    const i = list.findIndex((c) => c.key === app.selected);
-    const next = e.key === 'j' ? Math.min(list.length - 1, i + 1) : Math.max(0, i - 1);
-    selectChat(list[next].key);
-  }
-  if (e.key === 'Enter' && app.selected && shell.dataset.pane === 'thread') {
-    const tag = document.activeElement.tagName;
-    if (tag === 'BUTTON') return;
-    e.preventDefault();
-    $('sendInput').focus();
-  }
-});
-
-/* ============================================================
-   启动
-   ============================================================ */
-document.querySelectorAll('.filters .chip').forEach((c) => c.setAttribute('aria-selected', String(c.dataset.filter === app.filter)));
-setTab(app.tab);
-loadState();
-loadHealth();
-setInterval(loadState, 3000);
-setInterval(loadHealth, 6000);
-setInterval(() => { if (app.unreachable) loadState(); }, 6000);
-
-})();
+setInterval(() => loadState().catch(() => {}), 15000);
 </script>
 </body>
 </html>

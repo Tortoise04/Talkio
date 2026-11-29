@@ -65,4 +65,4 @@ for (const f of files) {
   console.log(`  ✓ ${f}：正向 WS 127.0.0.1:3001 已${how === 'added' ? '添加' : '更新'}`);
 }
 
-console.log('\n  下一步：重启 NapCat（关掉黑窗口再双击 launcher.bat），它会在 3001 上等 Dyu 连。\n');
+console.log('\n  下一步：重启 NapCat（关掉黑窗口再双击 launcher.bat），它会在 3001 上等 Talkio 连。\n');

@@ -11,7 +11,7 @@ const DIR = path.join(ROOT, 'data', 'stickers');
 const MANIFEST = path.join(DIR, 'index.json');
 
 const REPO = 'zhaoolee/ChineseBQB';
-const UA = 'Dyu-sticker-fetcher';
+const UA = 'Talkio-sticker-fetcher';
 
 // 大肥鱼：蓝头发、白蕾丝发带、鱼鳍耳朵、鲸鱼尾巴、爱白米饭的软萌小家伙
 // 所以挑：蓝发/可爱女孩（跟她长得像）、干饭、海洋

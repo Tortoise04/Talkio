@@ -17,7 +17,7 @@ const STARTUP = path.join(
   'Programs',
   'Startup',
 );
-const HOOK = path.join(STARTUP, 'Dyu.vbs');
+const HOOK = path.join(STARTUP, 'Talkio.vbs');
 const LOCAL_VBS = path.join(ROOT, 'start-silent.vbs');
 
 const arg = process.argv[2];
@@ -81,4 +81,4 @@ console.log('装好了。');
 console.log('  开机启动器：' + HOOK);
 console.log('  本地静默脚本：' + LOCAL_VBS + '（想现在试就双击它）');
 console.log(withQq ? '  会在启动时先拉起 QQ/NapCat，再起小号。' : '  只起小号；QQ/NapCat 得你自己开（或者加 --with-qq）。');
-console.log('\n下次登录 Windows，小号会自己静默起来，控制台还是 http://127.0.0.1:8788');
+console.log('\n下次登录 Windows，小号会自己静默起来，控制台还是 http://127.0.0.1:8789');

@@ -1,243 +1,196 @@
-import { loadConfig } from './config.ts';
-import { log } from './log.ts';
-import { OneBotClient } from './onebot/client.ts';
-import { isMessageEvent, isNoticeEvent, type OneBotEvent } from './onebot/types.ts';
-import { Store } from './store/store.ts';
-import { ensurePersona, readPersona } from './store/persona.ts';
-import { Runner, type ActivityEvent } from './agent/runner.ts';
-import { Reminders } from './agent/reminders.ts';
-import { voiceStatus } from './agent/voice.ts';
+/**
+ * 组装点：config → 身份表 → runtime → 适配器。
+ *
+ * 这里是唯一知道「核心 + 哪个渠道」的地方。换协议端只改这一行；
+ * core/ 里没有任何一行知道 QQ 的存在（由 tools/check-layers.mjs 强制）。
+ */
+
+import { CONV_DIR, GLOBAL_DIR, MEM_DIR, TENANT_ID, loadConfig } from './infra/config.ts';
+import { log } from './infra/log.ts';
+import { TENANT_DIR } from './infra/config.ts';
+import { JsonStore } from './infra/persist.ts';
+import { append as archiveAppend } from './infra/archive.ts';
+import { availableTags, createStickerSink, pickSticker, stickerPath } from './infra/stickers.ts';
+import { createVision, tagSticker } from './infra/vision.ts';
+import { noteVoiceSent, synthesize, voiceGate } from './infra/voice.ts';
+import { Conversations } from './core/conversation.ts';
+import { MemoryStore } from './core/memory/store.ts';
+import { PromiseBook } from './core/memory/promise.ts';
+import { Curator } from './core/memory/curator.ts';
+import { Replier } from './core/replier.ts';
+import { readPersona } from './infra/persona.ts';
+import type { LlmPort } from './core/ports.ts';
+import { chat as llmChat } from './infra/llm.ts';
+import { IdentityResolver } from './core/identity.ts';
+import { BindCodes } from './core/binding.ts';
+import { ClaimCodes, Owners } from './core/owner.ts';
+import { Runtime } from './core/runtime.ts';
+import { OneBotAdapter } from './adapter/onebot/adapter.ts';
 import { startConsole } from './console/server.ts';
-import { Health, notifyToast, shortTime } from './health.ts';
+import { appendBindLog } from './infra/bindLog.ts';
 
 const cfg = loadConfig();
-ensurePersona();
 
-const store = new Store(cfg.behavior.memory.maxStoredMessages);
-// 长期不互动的人：记忆整份清掉（lastSpokeAt 和 lastUpdated 都过期才算）
-try {
-  const gone = store.prunePeople(cfg.behavior.memory.retentionDays ?? 30);
-  if (gone.length) log.ok(`清理了 ${gone.length} 个长期没互动的人的记忆：${gone.join(', ')}`);
-} catch {
-  /* 清理失败不影响启动 */
-}
-const health = new Health();
-const activity: ActivityEvent[] = [];
-const groupNames = new Map<string, string>();
+const identities = new IdentityResolver(new JsonStore(GLOBAL_DIR));
+// 绑定口令：App（或控制台）发一个 8 位码，你在 QQ 里发 /绑定 那个码
+const bindCodes = new BindCodes(new JsonStore(GLOBAL_DIR));
+// 主人名单：权威在 data/tenants/<id>/tenant.json；config.behavior.owner 只是引导值
+const owners = new Owners(new JsonStore(TENANT_DIR));
+// 认领码：全新部署时用来定主（谁拿码发 /认领，谁就是主人）
+const claimCodes = new ClaimCodes(new JsonStore(GLOBAL_DIR));
+const conversations = new Conversations({
+  store: new JsonStore(CONV_DIR),
+  maxStored: cfg.behavior.memory.maxStoredMessages,
+  windowSize: cfg.behavior.memory.window,
+  onSave: (key, n) => log.think(`会话已落盘：${key}（${n} 条）`),
+});
+// ── 记忆 ──
+// L1/L2 走注入的 KeyValueStore（core 不碰 fs），落 data/tenants/<id>/memory/
+const memoryStore = new MemoryStore({ store: new JsonStore(MEM_DIR) });
+const promises = new PromiseBook(memoryStore);
+// 没配 API key 就别造模型端口：记忆只走规则（A 通道），出口退回固定文本
+const llmPort: LlmPort | null = cfg.llm.apiKey
+  ? {
+      chat: (req) =>
+        llmChat(cfg, req.messages, {
+          temperature: req.temperature,
+          maxTokens: req.maxTokens,
+          retryOnTruncate: req.retryOnTruncate,
+        }),
+    }
+  : null;
 
-/** 所有"发生过什么"都从这里进内存缓冲，控制台的动态页读它 */
-function recordActivity(ev: ActivityEvent): void {
-  activity.push(ev);
-  // 群里每分钟几十条「收/跳过」，缓冲太小的话几十秒就被冲掉一片，
-  // "我：xxx"这种稀疏事件根本留不住。留 2000 条 ≈ 小半小时。
-  if (activity.length > 2000) activity.splice(0, activity.length - 2000);
-  if (ev.type === 'outgoing') health.markOutbound(ev.ts);
-  else if (ev.type === 'error') health.error(ev.message);
-}
+const curator = new Curator({
+  store: memoryStore,
+  promises,
+  llm: llmPort ?? undefined,
+  selfName: cfg.behavior.names[0] ?? '我',
+});
 
-let selfId = 0;
+const vision = createVision(cfg, { getImage: (file) => adapter.getImage(file) });
+
+const replier = llmPort
+  ? new Replier({
+      cfg,
+      llm: llmPort,
+      persona: () => readPersona({ relationship: cfg.relationship, selfName: cfg.behavior.names[0] }),
+      curator,
+      store: memoryStore,
+      promises,
+      // 表情只在开着的时候才告诉模型"你有表情库"，否则它会一直写 [表情:xx] 而一张也发不出去
+      stickerTags: cfg.behavior.stickers.enabled
+        ? () => availableTags(cfg)
+        : undefined,
+      // 看图：视觉模型单独一个端点，配了才开；没配就等于"看不见图"
+      vision,
+      stickers: createStickerSink(cfg, { tag: (file) => tagSticker(cfg, file) }),
+      note: (msg, level) => (level === 'warn' ? log.warn(msg) : level === 'ok' ? log.ok(msg) : log.info(msg)),
+    })
+  : null;
+if (!replier) log.warn('没配 llm.apiKey：出口退回固定文本');
+
+const runtime = new Runtime({
+  cfg,
+  identities,
+  conversations,
+  archive: { append: archiveAppend },
+  curator,
+  replier: replier ?? undefined,
+  memory: { store: memoryStore, promises },
+  // 图在"收到"时就落一份：等它说「把这个存成表情」的时候，那条消息往往都不用回
+  captureImages: (refs, key) => {
+    void vision.capture?.(refs, key).catch(() => {});
+  },
+  bindCodes,
+  owners,
+  claimCodes,
+  bindLog: (entry) => appendBindLog(TENANT_DIR, entry),
+  sticker: cfg.behavior.stickers.enabled
+    ? (tag) => pickSticker(cfg, tag)?.file ?? null
+    : undefined,
+  voice: cfg.behavior.voice.enabled
+    ? {
+        // "要不要出声"由 voiceGate 一个人说了算（深夜/哄人/对方点名/每天的额度）
+        must: (incoming, ctx) =>
+          voiceGate(cfg, { incoming, kind: ctx.kind, isOwner: ctx.isOwner }).must === true,
+        speak: async (text, ctx) => {
+          const d = voiceGate(cfg, { incoming: text, kind: ctx.kind, isOwner: ctx.isOwner });
+          // 模型主动写了 [语音] 时不看 voiceGate 的 allow（它就是想说），但仍然受额度与开关约束
+          if (!d.allow && !cfg.behavior.voice.enabled) return null;
+          const r = await synthesize(cfg, text, d.situation ?? null);
+          if (!r.file) return null;
+          noteVoiceSent();
+          return r.file;
+        },
+      }
+    : undefined,
+});
+
 let selfName = '';
-let qqOnline = true;   // QQ 账号本身在不在线（协议端连上不等于账号在线）
-
-const client = new OneBotClient({
+const adapter = new OneBotAdapter({
   wsUrl: cfg.onebot.wsUrl,
   token: cfg.onebot.token,
-  onEvent: (ev: OneBotEvent) => {
-    if (isMessageEvent(ev)) {
-      health.markInbound();
-      runner.handle(ev);
-    } else if (isNoticeEvent(ev)) {
-      runner.handleNotice(ev);
-    }
-  },
-  onReady: (info) => {
-    selfId = Number(info.user_id) || 0;
-    selfName = (info.nickname || '').trim();
-    runner.updateSelf(selfId, selfName);
-    log.ok(`登录账号：${selfName}（${selfId}）`);
-    void refreshGroups();
-    void refreshNickname();
-  },
+  selfNames: () => [selfName, ...(cfg.behavior.names ?? [])],
+  dryRun: () => cfg.debug.dryRun,
+  resolveSticker: (file) => stickerPath(cfg, file),
 });
 
-/**
- * get_login_info 会缓存登录那一刻的昵称，改过 QQ 昵称后它不刷新。
- * 好友列表里"自己"那条才是最新的，拿它覆盖。
- */
-async function refreshNickname(): Promise<void> {
-  try {
-    const list = await client.getFriendList();
-    const me = list.find((f) => Number(f.user_id) === selfId);
-    const fresh = (me?.remark || me?.nickname || '').trim();
-    if (fresh && fresh !== selfName) {
-      log.ok(`昵称更新：${selfName} → ${fresh}`);
-      selfName = fresh;
-      runner.updateSelf(selfId, selfName);
-    }
-  } catch (err) {
-    log.warn(`拿昵称失败：${(err as Error).message}`);
-  }
-}
-
-const reminders = new Reminders((r) => {
-  void runner.sayReminder(r);
+adapter.onReady((self) => {
+  selfName = self.nickname;
+  log.ok(`登录账号：${self.nickname}（${self.selfId}）`);
 });
 
-const runner = new Runner({
-  cfg,
-  client,
-  store,
-  selfId,
-  selfName,
-  groupNames,
-  reminders,
-  onActivity: recordActivity,
-});
+runtime.registerInbound(adapter);
+runtime.registerOutbound(adapter);
+runtime.start();
 
-async function refreshGroups(): Promise<void> {
-  const groups = await client.getGroupList();
-  if (!groups.length) return;
-  groupNames.clear();
-  for (const g of groups) groupNames.set(String(g.group_id), g.group_name);
-  log.info(`已加载 ${groups.length} 个群`);
-}
+// 主动搭话的节拍器：一分钟看一眼，该开口才开口（判断都在 runtime 里）
+const tick = setInterval(() => {
+  void runtime.proactiveTick().catch((err) => log.error(`主动搭话节拍失败：${(err as Error).message}`));
+}, 60_000);
+tick.unref?.();
 
-function banner(): void {
-  const line = '─'.repeat(48);
-  console.log(`\n  ${line}`);
-  console.log('   Dyu · 一个在 QQ 上像人一样说话的小号');
-  console.log(`   ${line}`);
-  log.info(`协议端   ${cfg.onebot.wsUrl}`);
-  log.info(`模型     ${cfg.llm.model} @ ${cfg.llm.baseUrl}`);
-  log.info(`人设     ${readPersona().length} 字`);
-  log.info(`主人     ${cfg.behavior.owner || '（没设置，所有人一视同仁）'}`);
-  if (cfg.llm.vision.model) log.info(`看图     ${cfg.llm.vision.model} @ ${cfg.llm.vision.baseUrl || cfg.llm.baseUrl}`);
-  if (!cfg.llm.apiKey) log.warn('没配 LLM_API_KEY —— 复制 .env.example 为 .env 填上后重启');
-  if (cfg.behavior.proactive.enabled) {
-    log.info(
-      `主动     ${cfg.behavior.proactive.gapMinutes[0]}-${cfg.behavior.proactive.gapMinutes[1]} 分钟一次，` +
-        `免打扰 ${cfg.behavior.proactive.quietStart}-${cfg.behavior.proactive.quietEnd}` +
-        `${cfg.behavior.proactive.groups ? '，群里也说话' : ''}`,
-    );
-  }
-  log.info(`提醒     ${reminders.list().length} 条在待（/提醒 列表 可看）`);
-  if (cfg.behavior.poke.enabled) log.info(`戳一戳   有 ${Math.round(cfg.behavior.poke.chance * 100)}% 概率戳回去`);
-  const v = voiceStatus(cfg);
-  if (v.ready) {
-    const name = { night: '深夜', comfort: '哄人', goodnight: '睡前' } as Record<string, string>;
-    const when = cfg.behavior.voice.situations.map((s) => name[s] ?? s).join('/');
-    const auto = cfg.behavior.voice.onRequest
-      ? when ? `你让它发就发，闲着的时候只在 ${when}` : '你让它发就发'
-      : when ? `只在 ${when}` : '只认手动 /语音 命令';
-    log.info(`语音     ${v.note}（一天最多 ${cfg.behavior.voice.maxPerDay} 条，${auto}）`);
-  } else {
-    log.info(`语音     关着（${v.note}）`);
-  }
-  if (cfg.behavior.presence.sleepStart !== cfg.behavior.presence.sleepEnd) {
-    log.info(`作息     ${cfg.behavior.presence.sleepStart} - ${cfg.behavior.presence.sleepEnd} 说人话，其余时间更困`);
-  }
-  console.log(`  ${line}\n`);
-}
+// 承诺到点兑现：独立于主动搭话 —— 关掉主动搭话不该连带失约
+const promiseTick = setInterval(() => {
+  void runtime.promiseTick().catch((err) => log.error(`承诺兑现节拍失败：${(err as Error).message}`));
+}, 60_000);
+promiseTick.unref?.();
 
-banner();
-
+// 控制台：手机/浏览器打开看状态、改人格、看它记住了什么、手动说一句
+const startedAt = Date.now();
 if (cfg.console.enabled) {
   startConsole({
     cfg,
-    store,
-    client,
-    activity,
-    emitActivity: recordActivity,
-    health,
-    supervised: process.env.DYU_SUPERVISED === '1',
-    getSelf: () => ({ selfId, selfName, online: client.online && qqOnline }),
-    onRestart: () => {
-      log.warn('控制台点了重启，交给守护进程拉起');
-      setTimeout(() => {
-        try {
-          store.saveAll();
-        } catch (err) {
-          log.error('保存失败', err);
-        }
-        client.close();
-        process.exit(75); // 75 = 我想重启，别当成正常退出
-      }, 300);
-    },
+    conversations,
+    store: memoryStore,
+    promises,
+    identities,
+    runtime,
+    bindCodes,
+    owners,
+    claimCodes,
+    tenant: TENANT_ID,
+    selfName: () => selfName,
+    startedAt,
+  }).on('error', (err: Error) => log.error(`控制台起不来：${err.message}`));
+}
+
+log.info(
+  `租户：${TENANT_ID}｜关系：${cfg.relationship.kind}/${cfg.relationship.intimacy}` +
+    `｜拥有者：${owners.list().join('、') || '(未认领)'}` +
+    `｜dryRun=${cfg.debug.dryRun}`,
+);
+if (cfg.debug.dryRun) log.info('dryRun 开着：只判定、打日志，不真的发消息。要真发把 config.json 的 debug.dryRun 改成 false');
+
+adapter.connect();
+
+let closing = false;
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => {
+    if (closing) return;
+    closing = true;
+    adapter.close();
+    runtime.stop();
+    process.exit(0);
   });
 }
-
-client.connect();
-
-// 每 10 分钟刷新一次群名
-setInterval(() => {
-  if (client.online) void refreshGroups();
-}, 10 * 60_000);
-
-// 每分钟问一次 QQ 账号状态：被踢下线 / 掉登录 要能立刻看见
-let lastQqOnline: boolean | null = null;
-async function healthCheck(): Promise<void> {
-  if (!client.online) {
-    qqOnline = false;
-    return;
-  }
-  try {
-    const st = await client.call<{ online?: boolean; good?: boolean }>('get_status', {}, 8000);
-    const ok = st.online !== false;
-    qqOnline = ok;
-    if (lastQqOnline === true && !ok) {
-      log.error('QQ 账号掉线了 —— 重新双击 login-qq.bat 扫码登录（Dyu 不用重启，它会自己连回来）');
-      activity.push({ type: 'error', key: '', message: 'QQ 账号掉线，需要重新登录小号' });
-      health.alert('offline', 'QQ 账号掉线，需要重新登录小号');
-      notifyToast('Dyu · 小号掉线了', '去 NapCat WebUI 重新扫码登录');
-      void tellOwner('（我掉线了……得重新登录一下，等我一会儿）');
-    } else if (lastQqOnline === false && ok) {
-      log.ok('QQ 账号重新上线了');
-      notifyToast('Dyu · 小号回来了', 'QQ 账号重新上线，可以正常聊了');
-      health.alert('online', 'QQ 账号重新上线');
-      void tellOwner('（我回来啦）');
-    }
-    lastQqOnline = ok;
-  } catch {
-    /* 单次查询失败不当作掉线 */
-  }
-}
-setInterval(() => void healthCheck(), 60_000);
-setInterval(() => void runner.proactiveTick(), 60_000);
-setTimeout(() => void runner.proactiveTick(), 8_000);
-setTimeout(() => void healthCheck(), 5_000);
-
-/** 有事想告诉主人：能发就发，发不出去就算了（掉线时本来就发不出去） */
-async function tellOwner(text: string): Promise<void> {
-  const owner = Number(cfg.behavior.owner);
-  if (!owner || !client.online) return;
-  try {
-    await client.sendPrivate(owner, [{ type: 'text', data: { text } }]);
-    health.markOutbound();
-  } catch (err) {
-    log.warn(`想告诉主人「${text}」但没发出去：${(err as Error).message}`);
-  }
-}
-
-// 如果是守护进程拉起的"重启"（不是第一次开机），跟主人说一声
-if (Number(process.env.DYU_RESTARTS || 0) > 0) {
-  setTimeout(() => void tellOwner('（我刚刚重启了一下，现在好了）'), 20_000);
-}
-
-let stopping = false;
-function shutdown(sig: string): void {
-  if (stopping) return;
-  stopping = true;
-  log.warn(`收到 ${sig}，保存数据后退出`);
-  try {
-    store.saveAll();
-  } catch (err) {
-    log.error('保存失败', err);
-  }
-  client.close();
-  setTimeout(() => process.exit(0), 250);
-}
-
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('uncaughtException', (err) => log.error('未捕获异常', err));
-process.on('unhandledRejection', (err) => log.error('未处理的 Promise', err));

@@ -1,0 +1,199 @@
+{
+  "llm": {
+    "baseUrl": "https://api.deepseek.com/v1",
+    "apiKey": "",
+    "model": "deepseek-chat",
+    "temperature": 1.05,
+    "topP": 0.95,
+    "maxTokens": 700,
+    "storyMaxTokens": 1600,
+    "extraBody": {},
+    "vision": {
+      "baseUrl": "",
+      "apiKey": "",
+      "model": ""
+    }
+  },
+  "onebot": {
+    "wsUrl": "ws://127.0.0.1:3001",
+    "token": ""
+  },
+  "console": {
+    "enabled": true,
+    "port": 8789,
+    "access": "local",
+    "token": "",
+    "publicUrl": ""
+  },
+  "debug": {
+    "logPrompts": false,
+    "dryRun": true
+  },
+  "relationship": {
+    "kind": "custom",
+    "myNameForThem": "",
+    "theirNameForMe": "",
+    "intimacy": "mid",
+    "note": ""
+  },
+  "allow": {
+    "friends": "all",
+    "groups": "all"
+  },
+  "behavior": {
+    "reply": {
+      "quoteChance": 0.6
+    },
+    "presence": {
+      "sleepStart": "01:00",
+      "sleepEnd": "07:00",
+      "sleepMentionChance": 0.35
+    },
+    "names": [],
+    "owner": "",
+    "private": {
+      "replyChance": 0.97,
+      "maxPerMinute": 12
+    },
+    "group": {
+      "replyChance": 0.05,
+      "nameMentionChance": 0.85,
+      "atChance": 1,
+      "cooldownSeconds": [
+        90,
+        240
+      ],
+      "maxPerTenMinutes": 6
+    },
+    "humanize": {
+      "readDelay": [
+        250,
+        1600
+      ],
+      "typingPerChar": [
+        55,
+        110
+      ],
+      "typingMin": 900,
+      "typingMax": 6500,
+      "betweenBubbles": [
+        1500,
+        3500
+      ],
+      "maxBubbles": 3,
+      "casualizeChance": 0,
+      "thinkSplitChance": 0,
+      "reactInsteadChance": 0.06,
+      "nightSlowdown": 1.6
+    },
+    "stickers": {
+      "enabled": true,
+      "dir": "data/stickers",
+      "chanceAfter": 0.1,
+      "minTextBetween": 2
+    },
+    "voice": {
+      "enabled": true,
+      "provider": "auto",
+      "volc": {
+        "apiKey": "",
+        "resourceId": "seed-tts-2.0",
+        "appId": "",
+        "token": "",
+        "cluster": "volcano_tts",
+        "voiceType": "zh_female_vv_uranus_bigtts",
+        "emotion": "",
+        "speedRatio": 1
+      },
+      "edge": {
+        "voice": "zh-CN-XiaoxiaoNeural",
+        "rate": "+0%",
+        "pitch": "+0Hz"
+      },
+      "situations": [
+        "night",
+        "comfort",
+        "goodnight"
+      ],
+      "onRequest": true,
+      "nightStart": "22:30",
+      "nightEnd": "03:00",
+      "maxPerDay": 12,
+      "maxChars": 80,
+      "privateOnly": true,
+      "ownerOnly": true,
+      "quietFallback": true,
+      "tones": {
+        "request": "",
+        "night": "",
+        "comfort": "",
+        "goodnight": ""
+      },
+      "tone": "",
+      "loudnessRate": 0
+    },
+    "style": {
+      "bannedPhrases": [
+        "作为一个AI",
+        "作为AI",
+        "作为一个语言模型",
+        "我可以帮你",
+        "有什么我可以帮",
+        "希望对你有帮助",
+        "如果你需要更多",
+        "总而言之",
+        "总结一下",
+        "需要注意的是",
+        "首先，",
+        "其次，",
+        "最后，"
+      ],
+      "softBubbleChars": 42,
+      "dropTrailingPeriod": true
+    },
+    "promise": {
+      "enabled": true,
+      "graceMinutes": 30
+    },
+    "proactive": {
+      "enabled": true,
+      "gapMinutes": [
+        30,
+        600
+      ],
+      "maxUnanswered": 4,
+      "groups": false,
+      "quietStart": "01:00",
+      "quietEnd": "07:00"
+    },
+    "poke": {
+      "enabled": true,
+      "chance": 0.7,
+      "maxPerHour": 6
+    },
+    "memory": {
+      "window": 30,
+      "summarizeEvery": 10,
+      "maxStoredMessages": 400,
+      "personFactsMax": 40,
+      "retentionDays": 30,
+      "interactionRounds": 4,
+      "version": 2,
+      "recallBudget": {
+        "soft": 700,
+        "hard": 1000
+      },
+      "profileQuota": {
+        "identity": 2,
+        "relation": 2,
+        "preference": 3
+      }
+    },
+    "story": {
+      "enabled": true,
+      "defaultCount": 20,
+      "maxCount": 50,
+      "archiveDays": 7
+    }
+  }
+}

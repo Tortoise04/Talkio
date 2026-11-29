@@ -39,3 +39,17 @@ docs/*.jpg
 
 # Windows 机器相关脚本（杀进程/自启等）
 *.ps1
+
+# 语音合成缓存 / 额度（运行时产物）
+data/voice/
+data/voice-usage.json
+data/alerts.jsonl
+
+# 同步/编辑器临时文件
+*.tmp
+~syncthing~*
+
+# 编辑器
+.vscode/
+.idea/
+*.swp

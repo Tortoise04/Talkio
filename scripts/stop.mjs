@@ -41,7 +41,7 @@ if (info) {
 }
 
 // 兜底：按命令行找，防止 PID 文件过期
-// 2026-11-06 修正：只认 Dyu 自己的守护进程与其直接子进程。原来按 'src/index.ts' 全机扫，
+// 2026-11-06 修正：只认 Talkio 自己的守护进程与其直接子进程。原来按 'src/index.ts' 全机扫，
 // 而 Syu 守卫的命令行同样是 `node src/index.ts`（src/console/procs.ts:232），被连坐 taskkill /F 打死
 // （11-06 13:48:33、13:54:30 两次，Syu 的 bot.log 都断在同一秒）。Syu 控制台因为跑的是
 // src\console\server.ts 才幸存。同类教训见 kill-dyu-qq.ps1:6（按映像名杀 QQ 会打死 Syu 的 QQ）。
@@ -74,7 +74,7 @@ function strayNodes() {
     const foreign = FOREIGN.test(cmd) || FOREIGN.test(parentCmd);
     if (belongs && !foreign) out.push({ pid: r.ProcessId, cmd });
     else if (OUR_BOT.test(cmd) && !SUPERVISOR.test(cmd)) {
-      console.log(`  跳过 PID ${r.ProcessId}（不是 Dyu 的进程，不动）：${cmd}`);
+      console.log(`  跳过 PID ${r.ProcessId}（不是 Talkio 的进程，不动）：${cmd}`);
     }
   }
   return out;

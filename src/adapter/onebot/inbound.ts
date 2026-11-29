@@ -1,0 +1,75 @@
+/**
+ * 入站翻译：OneBot 的 MessageEvent → core 的 Incoming。
+ *
+ * 这是整条链路里最容易出错的一环 —— `atMe` / `mentionedName` / `answeredMe` 是 Gate 的输入，
+ * 翻错了不会报错，只会让鱼**变吵或变哑**。所以 M3 必须用真实回放对拍，不能只靠 mock。
+ *
+ * 逐行对照 Dyu `src/agent/runner.ts:151-217`，逻辑不变。
+ */
+
+import type { ChannelId, Incoming } from '../../core/types.ts';
+import type { MessageEvent } from './types.ts';
+import { hasAtMe, imageSources, replyToId, toPlainText } from './types.ts';
+
+export type InboundDeps = {
+  channel: ChannelId;
+  /** 当前登录的号。事件里带 self_id 时优先用它，登录信息还没回来也不至于漏判 */
+  selfId: () => number;
+  /** 我的各种名字：QQ 昵称 + config.behavior.names */
+  selfNames: () => string[];
+  /** 这条消息引用的 id 是不是我自己发过的 */
+  isOwnSent: (key: string, id: number) => boolean;
+};
+
+/** 翻译一条消息。返回 null 表示这条不归我们管（自己的消息、非私聊/群聊、空消息）。 */
+export function toIncoming(ev: MessageEvent, deps: InboundDeps): Incoming | null {
+  const selfId = Number(ev.self_id) || deps.selfId();
+  if (!selfId) return null;
+  if (Number(ev.user_id) === selfId) return null;
+  if (ev.message_type !== 'private' && ev.message_type !== 'group') return null;
+
+  const text = toPlainText(ev);
+  const images = imageSources(ev);
+  const hasImage = Array.isArray(ev.message) && ev.message.some((s) => s.type === 'image');
+  if (!text && !hasImage) return null;
+
+  const kind = ev.message_type;
+  const id = String(kind === 'group' ? ev.group_id : ev.user_id);
+  const key = `${kind === 'group' ? 'g' : 'p'}:${id}`;
+  const senderName = (ev.sender.card || ev.sender.nickname || String(ev.user_id)).trim();
+
+  const atMe = hasAtMe(ev, selfId);
+  const replyId = replyToId(ev);
+  const answeredMe = replyId ? deps.isOwnSent(key, Number(replyId)) : false;
+  const myNames = deps.selfNames().map((n) => n.trim()).filter(Boolean);
+  const mentionedName = myNames.some((n) => text.includes(n));
+
+  const hasStickerImage = images.some((i) => i.isSticker);
+  const displayText = text || (hasStickerImage ? '[表情包]' : '[图片]');
+
+  // 这条消息 @ 了谁（不含自己、不含 @全体成员）
+  const atTargets = Array.isArray(ev.message)
+    ? ev.message
+        .filter((s) => s.type === 'at')
+        .map((s) => Number((s.data as { qq?: string | number } | undefined)?.qq))
+        .filter((n) => Number.isFinite(n) && n > 0 && n !== selfId)
+    : [];
+
+  return {
+    key,
+    channel: deps.channel,
+    externalId: String(ev.user_id),
+    messageId: Number(ev.message_id),
+    userId: Number(ev.user_id),
+    name: senderName,
+    text: displayText,
+    atMe,
+    mentionedName,
+    answeredMe,
+    ts: Date.now(),
+    images,
+    hasSticker: images.some((i) => i.subType === 1),
+    replyToMessageId: replyId ? Number(replyId) : undefined,
+    atTargets: atTargets.length ? atTargets : undefined,
+  };
+}

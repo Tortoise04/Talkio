@@ -8,8 +8,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig, ENV_PATH } from '../src/config.ts';
-import { synthesize, voiceStatus } from '../src/agent/voice.ts';
+import { loadConfig, ENV_PATH } from '../src/infra/config.ts';
+import { synthesize, voiceStatus } from '../src/infra/voice.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const onlyEdge = process.argv.includes('--no-volc');
