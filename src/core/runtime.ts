@@ -17,6 +17,8 @@ import type { IdentityResolver } from './identity.ts';
 import type { ArchiveSink, InboundPort, OutboundPort } from './ports.ts';
 import type { ChatRef, Decision, Incoming, MediaRef, Outgoing, PersonId, ReplyTarget } from './types.ts';
 import type { Conversation, Conversations } from './conversation.ts';
+import type { StoredMsg } from './prompt/types.ts';
+import { historyBefore } from './prompt/history.ts';
 import type { Curator } from './memory/curator.ts';
 import type { MemoryStore } from './memory/store.ts';
 import type { PromiseBook } from './memory/promise.ts';
@@ -260,18 +262,13 @@ export class Runtime {
     // 身份解析：渠道 id → 内部的人。没绑定时就是 qq:<uin>
     ev.personId = this.#identities.resolve(ev.channel, ev.externalId);
 
-    // 先记下来再判定：不回的也要留，否则"他没回我"这类判断永远缺料
+    // 记录时机：这一 tick 里就落盘（见下面的 #noteThem 调用）—— 进程此刻死也不丢。
+    // 「不重复」不靠推迟记录，靠取 history 时按批次起点过滤（#process）。
+    // 「照收照记」由三条路径各自保证：暂停期、故事请求、以及下面的正常入队。
     // 会话名：私聊用对方昵称，群聊只能用群名 —— 传说话人的名字会把群名顶掉
     const kind = kindOf(ev.key);
     this.#conversations?.get(ev.key, kind, ev.key.slice(2), chatNameOf(ev));
     this.#proactive.touched(ev.key);
-    this.#conversations?.record(ev.key, {
-      role: 'them',
-      name: ev.name,
-      text: ev.text,
-      ts: ev.ts,
-      userId: ev.userId,
-    });
     this.#archive?.append(ev.key, { ts: ev.ts, userId: ev.userId, name: ev.name, text: ev.text });
 
     // 图先落一份：不一定回这条，但随时可能有人接着说「把这个存成表情」
@@ -285,10 +282,16 @@ export class Runtime {
 
     // 编故事：他点它才演 —— `/编故事 猫` 或「给我根据猫写一个恐怖故事」都算点。
     // 放在命令判断之前：`/编故事` 不只是"一条命令"，它要真去生成。
-    if (this.#paused) return;
+    if (this.#paused) {
+      // 暂停期要「照收照记」（:237）：不进模型，但历史得留着
+      this.#noteThem(ev);
+      return;
+    }
     if (this.#isOwner(ev)) {
       const story = parseStoryRequest(ev.text);
       if (story) {
+        // 故事要看窗口（#tellStory 里取 history），所以先记再演
+        this.#noteThem(ev);
         void this.#tellStory(ev, story);
         return;
       }
@@ -300,6 +303,9 @@ export class Runtime {
       return;
     }
 
+    // 到这里才是「要进模型的聊天」，立刻落进窗口：崩在合批窗口里也不会丢
+    this.#noteThem(ev);
+
     const burst = this.#bursts.get(ev.key) ?? { queue: [], timer: null };
     burst.queue.push(ev);
     if (burst.timer) clearTimeout(burst.timer);
@@ -308,6 +314,22 @@ export class Runtime {
       void this.#process(ev.key);
     }, BURST_MS);
     this.#bursts.set(ev.key, burst);
+  }
+
+  /**
+   * 把他说的这句落进会话窗口。
+   *
+   * 只有「真的要进模型、或者要被历史看见」的路径才调它 —— 命令不调（它是给我的指令，
+   * 不是聊天内容），所以窗口里不会有 `/记忆` 这种东西。
+   */
+  #noteThem(ev: Incoming): void {
+    this.#conversations?.record(ev.key, {
+      role: 'them',
+      name: ev.name,
+      text: ev.text,
+      ts: ev.ts,
+      userId: ev.userId,
+    });
   }
 
   // ─────────────────────────── 一轮 ───────────────────────────
@@ -321,6 +343,11 @@ export class Runtime {
     const chat =
       this.#conversations?.get(key, kindOf(key), key.slice(2), chatNameOf(last)) ??
       this.chatOf(key, kindOf(key), key.slice(2), last.name);
+
+    // 记录已经同步发生在 #accept，所以这里要把本批切掉，否则模型看同一句两遍。
+    // 切法在 historyBefore 里：认出本批最后一条、整段切，同毫秒的其他消息不误伤。
+    const win = this.#conversations?.window(key) ?? [];
+    const history = historyBefore(win, batch);
 
     const distinctNames = new Set(batch.map((b) => b.name));
     const multiSpeaker = chat.kind === 'group' && batch.length > 1 && distinctNames.size > 1;
@@ -388,7 +415,7 @@ export class Runtime {
 
     // 引用回复要引的是"真正 @ 我 / 回我"的那条，不是批次最后一条
     const atMeMsg = batch.find((b) => b.atMe || b.answeredMe);
-    void this.#say(merged, chat, { structuredText, burst: batch.length, quoteId: atMeMsg?.messageId });
+    void this.#say(merged, chat, { structuredText, burst: batch.length, quoteId: atMeMsg?.messageId, history });
   }
 
   /**
@@ -774,6 +801,8 @@ export class Runtime {
       ts: now,
       images: [],
     };
+    // 快照在记录之前：同一句不能既出现在 history 里，又当成本轮那句再说一遍
+    const history = this.#conversations?.window(key) ?? [];
     this.#conversations?.record(key, { role: 'them', name: '我', text: body, ts: now });
     this.#archive?.append(key, { ts: now, userId: 0, name: '我', text: body });
 
@@ -781,7 +810,7 @@ export class Runtime {
       ev,
       kind: 'app',
       chatName: conv?.name || '我',
-      history: this.#conversations?.window(key) ?? [],
+      history,
       isOwner: this.#isOwner(ev),
       ownerHere: this.#isOwner(ev),
       selfName: this.#selfName(ev),
@@ -833,7 +862,7 @@ export class Runtime {
   async #say(
     ev: Incoming,
     chat: ChatState,
-    extra: { structuredText?: string; burst: number; quoteId?: number },
+    extra: { structuredText?: string; burst: number; quoteId?: number; history?: StoredMsg[] },
   ): Promise<void> {
     if (!this.#replier) {
       await this.#echoOut(ev, chat);
@@ -854,7 +883,8 @@ export class Runtime {
         ev,
         kind: chat.kind,
         chatName: chat.name,
-        history: this.#conversations?.window(ev.key) ?? [],
+        // 本轮这批由 #process 传进来（快照在记录之前取）；没有就直接读窗口
+        history: extra.history ?? (this.#conversations?.window(ev.key) ?? []),
         isOwner: this.#isOwner(ev),
         ownerHere: this.#isOwner(ev),
         selfName: this.#selfName(ev),

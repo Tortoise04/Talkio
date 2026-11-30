@@ -14,6 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppendLog } from '../src/infra/append-log.ts';
 import { Conversations } from '../src/core/conversation.ts';
+import { buildMessages } from '../src/core/prompt/build.ts';
+import { historyBefore } from '../src/core/prompt/history.ts';
 
 let failed = 0;
 function ok(name, cond, extra = '') {
@@ -104,6 +106,66 @@ try {
     convs.clear('p:6');
     const again = new Conversations({ log: new AppendLog({ dir: dir6 }), maxStored: 10 });
     ok('6 /reset 后读回为空', again.get('p:6', 'private', '6', '小李').messages.length === 0);
+  }
+  // ── 7. 「同一句进两次」的根：history 必须按批次起点过滤掉本批 ──
+  {
+    const dir7 = path.join(dir, 'conv7');
+    fs.mkdirSync(dir7, { recursive: true });
+    const convs = new Conversations({ log: new AppendLog({ dir: dir7 }), maxStored: 20, windowSize: 30 });
+    convs.get('p:7', 'private', '7', '小李');
+    convs.record('p:7', msg(1));
+    convs.record('p:7', msg(2));
+
+    const incoming = { role: 'them', name: '小李', text: '出来玩', ts: 1_700_000_000_100, userId: 30001 };
+    convs.record('p:7', incoming); // #accept 同步记录：崩在合批窗口里也不丢
+    // #process 同序：取窗口后切掉本批
+    const history = historyBefore(convs.window('p:7'), [incoming]);
+
+    ok('7 过滤后 history 里没有本轮那句', !history.some((m) => m.text === '出来玩'), JSON.stringify(history.map((m) => m.text)));
+    ok('7 记完之后窗口里才有它', convs.window('p:7').some((m) => m.text === '出来玩'));
+
+    const input = {
+      persona: '名字：阿七',
+      selfName: '阿七',
+      now: new Date('2026-11-29T20:00:00+08:00'),
+      isNight: false,
+      chat: { key: 'p:7', kind: 'private', id: '7', name: '小李' },
+      trigger: { name: '小李', text: '出来玩', atMe: false, mentionedName: false, answeredMe: false, burst: 1 },
+    };
+    const userOf = (h) =>
+      buildMessages({ ...input, history: h })
+        .filter((m) => m.role === 'user')
+        .map((m) => (typeof m.content === 'string' ? m.content : ''))
+        .join('\n');
+    const countOf = (s) => s.split('出来玩').length - 1;
+
+    ok('7 用过滤后的 history，prompt 里只出现一次', countOf(userOf(history)) === 1, `实际 ${countOf(userOf(history))} 次`);
+    // 反证：把含本句的窗口传进去就会重复 —— 说明上一条断言真的抓得住
+    ok('7 反证：含本句的窗口会重复两次', countOf(userOf(convs.window('p:7'))) === 2, `实际 ${countOf(userOf(convs.window('p:7')))} 次`);
+  }
+  // ── 8. 同毫秒不误伤：本批是窗口末尾连续的一段，整段切 ──
+  {
+    const dir8 = path.join(dir, 'conv8');
+    fs.mkdirSync(dir8, { recursive: true });
+    const convs = new Conversations({ log: new AppendLog({ dir: dir8 }), maxStored: 20, windowSize: 30 });
+    convs.get('g:8', 'group', '8', '老群');
+    const sameMs = 1_700_000_000_000;
+    const img1 = { role: 'them', name: '甲', text: '[图片]', ts: sameMs, userId: 11 };
+    const img2 = { role: 'them', name: '甲', text: '[图片]', ts: sameMs, userId: 11 };
+    convs.record('g:8', img1);
+    convs.record('g:8', img2);
+    const h = historyBefore(convs.window('g:8'), [img2]);
+    ok('8 同毫秒：更早那条没被误伤', h.length === 1 && h[0].text === '[图片]', JSON.stringify(h.map((m) => m.ts)));
+
+    convs.record('g:8', { role: 'them', name: '乙', text: '打', ts: sameMs + 5, userId: 12 });
+    convs.record('g:8', { role: 'them', name: '丙', text: '来', ts: sameMs + 9, userId: 13 });
+    const batch = [
+      { ts: sameMs + 5, userId: 12, text: '打' },
+      { ts: sameMs + 9, userId: 13, text: '来' },
+    ];
+    const h2 = historyBefore(convs.window('g:8'), batch);
+    ok('8 多条一批：整段切掉，只留更早的', h2.length === 2 && h2.every((m) => m.text === '[图片]'), JSON.stringify(h2.map((m) => m.text)));
+    ok('8 批后追加的消息也切掉', !h2.some((m) => m.text === '打' || m.text === '来'));
   }
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
