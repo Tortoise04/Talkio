@@ -263,7 +263,7 @@ async function volcTtsV3(cfg: Config, text: string, situation?: VoiceSituation |
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      user: { uid: 'dyu' },
+      user: { uid: 'talkio' },
       req_params: {
         text,
         speaker: v.voiceType,
@@ -309,7 +309,7 @@ async function volcTts(cfg: Config, text: string, situation?: VoiceSituation | n
 
   const body = {
     app: { appid: v.appId, token: v.token, cluster: v.cluster },
-    user: { uid: 'dyu' },
+    user: { uid: 'talkio' },
     audio: {
       voice_type: v.voiceType,
       encoding: 'mp3',

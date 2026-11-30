@@ -14,7 +14,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const CFG_DIR = path.join(ROOT, 'napcat', 'config');
 
 const SERVER = {
-  name: 'dyu',
+  name: 'talkio',
   enable: true,
   host: '127.0.0.1',
   port: 3001,
@@ -30,7 +30,7 @@ function patch(cfg) {
   cfg.network ??= {};
   cfg.network.websocketServers ??= [];
   const list = cfg.network.websocketServers;
-  const hit = list.find((s) => s?.port === 3001 || s?.name === 'dyu');
+  const hit = list.find((s) => s?.port === 3001 || s?.name === 'talkio');
   if (hit) {
     Object.assign(hit, SERVER);
     return 'updated';

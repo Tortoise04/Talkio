@@ -1,7 +1,7 @@
 /**
  * M3 对拍（第二层：真实时间线）。
  *
- * 用旧项目 Dyu 的归档（`data/memory/archive/*.jsonl`）当输入，把一整天的消息按真实间隔
+ * 用历史归档目录（`data/memory/archive/*.jsonl`）当输入，把一整天的消息按真实间隔
  * 逐条喂给新 Gate 和旧 Gate，比对每一条的 Decision，以及冷却 / 十分钟配额这些**跨条状态**。
  *
  * 归档长这样：{"ts":1794758418092,"u":2067948341,"n":"…","t":"@3200799487 想挤进…"}
@@ -9,8 +9,9 @@
  * 所以 `atMe` / `answeredMe` 无法从这里还原 —— 这是这层对拍的已知盲区，
  * 入站翻译的覆盖由 `replay-inbound.mjs` 的黄金用例负责，两者合起来才完整。
  *
- * 用法：node tools/replay-archive.mjs [归档目录] [--verbose]
- * 默认读 ../Dyu/data/memory/archive（只读，不改旧项目任何文件）
+ * 用法：node tools/replay-archive.mjs <归档目录> [--verbose]
+ * 归档目录必须显式给出：命令行参数优先，其次环境变量 TALKIO_REPLAY_ARCHIVE；
+ * 两者都没有就报错退出。输入是历史归档，只读，不改动里面任何文件。
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -22,7 +23,12 @@ import { Gate as GateLegacy } from './replay/gate-legacy.ts';
 const verbose = process.argv.includes('--verbose');
 const argDir = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ARCHIVE_DIR = path.resolve(HERE, '..', argDir ?? '../Dyu/data/memory/archive');
+const envDir = process.env.TALKIO_REPLAY_ARCHIVE;
+if (!argDir && !envDir) {
+  console.error('没指定归档目录：请设环境变量 TALKIO_REPLAY_ARCHIVE，或传参数 <归档目录>。');
+  process.exit(1);
+}
+const ARCHIVE_DIR = path.resolve(HERE, '..', argDir ?? envDir);
 
 if (!existsSync(ARCHIVE_DIR)) {
   console.error(`找不到归档目录：${ARCHIVE_DIR}`);

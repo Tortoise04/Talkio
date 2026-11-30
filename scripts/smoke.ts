@@ -170,7 +170,7 @@ console.log('\n[4] 表情包');
     const one = pickSticker(cfg, availableTags(cfg)[0]);
     ok('按标签挑得到', Boolean(one), one?.file ?? '');
   } else {
-    console.log('  · 贴纸库是空的（M5 要把 Dyu 的 341 张拷过来，否则表情功能静默失效）');
+    console.log('  · 贴纸库是空的（表情功能会静默退回纯文字）');
   }
 
   // [存表情] 的链路：消息里的图先落一份，说"存"的时候才捞得到

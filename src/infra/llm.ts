@@ -1,7 +1,7 @@
 /**
  * 模型调用（infra 层，core 通过 `LlmPort` 用它）。
  *
- * 从 Dyu `src/agent/llm.ts` 搬来的**只有文本调用**：chat / stripThink / extractJson。
+ * 从历史实现搬来的**只有文本调用**：chat / stripThink / extractJson。
  * 看图（visionChat / loadImage / sniffImage）和语音留给 M4c —— 它们要 sharp，
  * 现在搬进来只会让这一批的验证面变大。
  *

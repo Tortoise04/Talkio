@@ -34,7 +34,7 @@ function log(msg) {
 
 async function resolveAsset() {
   const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-    headers: { 'user-agent': 'dyu-setup' },
+    headers: { 'user-agent': 'talkio-setup' },
   });
   if (!res.ok) throw new Error(`GitHub API ${res.status}`);
   const rel = await res.json();

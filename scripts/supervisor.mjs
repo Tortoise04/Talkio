@@ -79,7 +79,7 @@ function start() {
   lastStartAt = Date.now();
   child = spawn(process.execPath, ['src/index.ts'], {
     cwd: ROOT,
-    env: { ...process.env, DYU_SUPERVISED: '1', DYU_RESTARTS: String(state.restarts) },
+    env: { ...process.env, TALKIO_SUPERVISED: '1', TALKIO_RESTARTS: String(state.restarts) },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });

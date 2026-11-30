@@ -9,12 +9,12 @@ import type { Config } from '../infra/config.ts';
 
 /**
  * 切气泡：先按 `|||` 和换行切，太长的按句切，超上限合并到最后一 bubble。
- * 与 Dyu `src/agent/humanize.ts:62-101` 一致。
+ * 切法与历史实现一致，规则本身别顺手改。
  */
 /**
  * 去掉模型带出来的排版痕迹，变成"人在手机上打字"的样子。
  *
- * 从 Dyu `src/agent/humanize.ts:cleanText` 原样搬。不搬的后果很具体：
+ * `cleanText` 原样搬自历史实现。不搬的后果很具体：
  * 模型偶尔吐 `**笑死**`、`## 想法`、`（停顿）`、句末句号，这些在 QQ 里一眼假。
  * 换行**保留**（单 \n 不动）—— 它是 splitBubbles 的"换条"信号，不能在这里吃掉。
  */
@@ -116,7 +116,7 @@ const TAILS = ['啊', '吧', '了', '嘛', '咯', '欸', '哈哈'];
  *
  * **默认 0 = 关**：补语气词是"人设的口味"，不是通用拟人。
  * 冷淡、简短、带书卷气的人设一加就变样；要多口语由用户在 config 里开。
- * 与 Dyu `humanize.ts:122-131` 同一条规则，只是概率改成传参。
+ * 与历史实现同一条规则，只是概率改成传参。
  */
 export function casualize(bubble: string, chance: number, rng: () => number = Math.random): string {
   if (chance <= 0 || rng() > chance) return bubble;

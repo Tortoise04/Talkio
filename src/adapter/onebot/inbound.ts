@@ -4,7 +4,7 @@
  * 这是整条链路里最容易出错的一环 —— `atMe` / `mentionedName` / `answeredMe` 是 Gate 的输入，
  * 翻错了不会报错，只会让鱼**变吵或变哑**。所以 M3 必须用真实回放对拍，不能只靠 mock。
  *
- * 逐行对照 Dyu `src/agent/runner.ts:151-217`，逻辑不变。
+ * 逐行对照黄金用例 `tools/replay/inbound-cases.mjs`，逻辑不变。
  */
 
 import type { ChannelId, Incoming } from '../../core/types.ts';

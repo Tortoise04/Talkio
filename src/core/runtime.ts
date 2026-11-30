@@ -47,7 +47,7 @@ function gone(list: { channel: string; externalId: string }[]): string[] {
 
 /** 一轮的合批窗口：短时间连着发几句，当成一次说话 */
 const BURST_MS = 900;
-/** 用表情代替说话时点的那一个（QQ 的"微笑"，Dyu 用的是同一个码） */
+/** 用表情代替说话时点的那一个（QQ 表情里的"微笑"，码值固定） */
 const REACT_CODE = '128';
 /** 打字节奏：读多久、打多久、气泡之间空多久都由 humanize 那组配置决定 */
 
