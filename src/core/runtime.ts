@@ -319,7 +319,7 @@ export class Runtime {
     const last = batch[batch.length - 1]!;
 
     const chat =
-      this.#conversations?.get(key, kindOf(key), key.slice(2), last.name) ??
+      this.#conversations?.get(key, kindOf(key), key.slice(2), chatNameOf(last)) ??
       this.chatOf(key, kindOf(key), key.slice(2), last.name);
 
     const distinctNames = new Set(batch.map((b) => b.name));
