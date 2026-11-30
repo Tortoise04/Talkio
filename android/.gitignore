@@ -1,0 +1,25 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# 嵌套进仓库后补充：整目录产物（原工程根写法未覆盖 .kotlin，.idea 仅列了子项）
+.kotlin/
+.idea/
+
+# 仓库根 .gitignore 的 *.bat 会误伤本工程的 Gradle 启动脚本，在此取回
+!gradlew.bat
+
+# 仓库根 .gitignore 的 data/ 会误伤源码包 com/Tortoise04/talkio/data/，在此取回
+!app/src/main/java/com/Tortoise04/talkio/data/

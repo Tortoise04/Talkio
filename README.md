@@ -8,7 +8,7 @@
 ![Node](https://img.shields.io/badge/node-%E2%89%A522.6-339933.svg)
 ![Runtime deps](https://img.shields.io/badge/runtime%20deps-2-success.svg)
 
-[架构说明](docs/架构说明.md) · [App 方案](docs/App方案.md) · [给服务器跑的](docs/给服务器跑的.md)
+[架构说明](docs/架构说明.md) · [App 端](docs/App端现状与需求.md) · [给服务器跑的](docs/给服务器跑的.md)
 
 </div>
 
@@ -56,6 +56,7 @@ src/
 ├── adapter/     onebot：入站翻译、出站组装
 ├── infra/       配置、日志、模型、语音、视觉、归档
 └── console/     8789 端口的那套 HTTP + 单页界面
+android/         原生 Android Compose 客户端（连控制台 HTTP 接口）
 tools/           对拍与断言（replay:gate / replay:inbound / replay:archive / test:*）
 scripts/         体检、启动、表情、语音、迁移
 ```
@@ -73,7 +74,8 @@ npm run replay:archive    # 用真实归档的十万条消息回放一整天
 ## 文档
 
 - [docs/架构说明.md](docs/架构说明.md) —— 三层结构、记忆四层六类、召回规则表、承诺状态机、跨渠道同一个人
-- [docs/App方案.md](docs/App方案.md) —— 手机端怎么做（PWA 优先）
+- [docs/App端现状与需求.md](docs/App端现状与需求.md) —— 原生 Compose 客户端：跑通了什么、缺口、要服务端配合什么
+- [docs/App方案.md](docs/App方案.md) —— 手机端怎么做（v0 草案，已改判原生 Compose，留档）
 - [docs/给服务器跑的.md](docs/给服务器跑的.md) —— 口吻评测怎么跑、怎么读结果
 
 ## 明确不做

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  控制台跑在局域网里，走的是明文 HTTP（没有 TLS）。
+  targetSdk 35+ 默认禁止明文，不放开这里，所有请求会被系统静默拦掉。
+
+  这里 base-config 直接放行明文，而不是写死 192.168.130.72：
+  演示机是 DHCP，IP 会变；写死白名单 = 换个路由器就白屏。
+  自用局域网场景，改地址比改白名单便宜。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
