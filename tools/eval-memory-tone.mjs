@@ -9,10 +9,10 @@
  * 用法：
  *   node tools/eval-memory-tone.mjs                # 默认 20 轮 / 场景
  *   node tools/eval-memory-tone.mjs --rounds 40
- *   node tools/eval-memory-tone.mjs --temp 1.05 --out docs/eval/tone.md
+ *   node tools/eval-memory-tone.mjs --temp 1.05 --out docs/_drafts/eval/tone.md
  *
  * 只读 config.json 的 llm 段；不碰 config、不发 QQ、不写项目目录之外的东西
- * （唯一的写是报告文件，默认 docs/eval/）。
+ * （唯一的写是报告文件，默认 docs/_drafts/eval/）。
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -36,7 +36,7 @@ if (!llm.apiKey) {
 
 const ROUNDS = Number(arg('rounds', 20));
 const TEMP = Number(arg('temp', llm.temperature ?? 1));
-const OUT = resolve(ROOT, arg('out', 'docs/eval/memory-tone.md'));
+const OUT = resolve(ROOT, arg('out', 'docs/_drafts/eval/memory-tone.md'));
 const NOW = new Date();
 
 /** 记忆素材：一小段画像 + 一条偏好事实 + 一条 taboo。够触发「我记着呢」就够了。 */
