@@ -2,7 +2,7 @@
 
 # Talkio
 
-**判定、记忆、表达三层分离的 QQ AI 人格运行时**
+**判定、记忆、表达三层分离的 QQ AI 人格运行时；同一份记忆同时服务 QQ 和原生 Android 客户端**
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522.6-339933.svg)

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "A QQ alt account that chats like a person, not a bot.",
+  "license": "MIT",
   "engines": {
     "node": ">=22.6"
   },
