@@ -4,7 +4,8 @@
  * 规矩（搬迁时定下的，别破坏）：
  *   1. **只增不删**，永远不进 prompt。它是"万一以后要重算记忆"的底料
  *   2. 行格式 `{ts,u,n,t}` **冻结** —— `npm run replay:archive` 靠它比对 11 万条历史。
- *      要加信息只能**新增键**，不能改名、不能少字段
+ *      要加信息只能**新增键**，不能改名、不能少字段。`e`（externalId 字符串）就是
+ *      这样加上去的：非 QQ 渠道的 id 塞不进数字 `u`，但 `u` 一个字节都没动。
  *   3. 写失败就吞掉。归档是锦上添花，绝不能把聊天搞挂
  */
 
@@ -19,8 +20,10 @@ const MAX_LOOKBACK_DAYS = 10;
 export type ArchiveLine = {
   /** 毫秒时间戳 */
   ts: number;
-  /** 说话人的 QQ 号（0 = 不是具体某个人） */
+  /** 说话人的 QQ 号（0 = 不是 QQ 号，或者是"我"）。老数据只有这个 */
   u: number;
+  /** 说话人的 externalId，字符串形式。新写入必有；老数据没有这个键 */
+  e?: string;
   /** 当时的昵称 */
   n: string;
   /** 文字内容 */
@@ -48,11 +51,13 @@ function fileFor(key: string, ts: number): string {
 /** 追加一条。只增不删、写失败就吞掉 */
 export function append(
   key: string,
-  m: { ts: number; userId?: number; name: string; text: string },
+  m: { ts: number; externalId?: string; name: string; text: string },
 ): void {
-  const u = Number(m.userId ?? 0);
-  if (!u || !m.text) return;
-  const line: ArchiveLine = { ts: m.ts, u, n: m.name, t: m.text };
+  const e = m.externalId ?? '';
+  // `u` 保持数字：只有纯数字 id（QQ）才填得进去，其余渠道留 0，真值放 `e`
+  const u = /^\d+$/.test(e) ? Number(e) : 0;
+  if (!e || !m.text) return;
+  const line: ArchiveLine = { ts: m.ts, u, n: m.name, t: m.text, e };
   try {
     fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
     fs.appendFileSync(fileFor(key, m.ts), `${JSON.stringify(line)}\n`, 'utf8');
@@ -186,18 +191,20 @@ export function stats(key: string): { lines: number; from: number | null; to: nu
 /** 取某个会话最近的原始记录（正序）。给"编故事"取素材、以及调试用 */
 export function query(
   key: string,
-  opts: { userId?: number; sinceTs?: number; limit: number },
+  opts: { externalId?: string; sinceTs?: number; limit: number },
 ): ArchiveLine[] {
   const limit = Math.max(1, Math.min(200, Math.floor(opts.limit) || 1));
   const since =
     opts.sinceTs && opts.sinceTs > 0 ? opts.sinceTs : Date.now() - MAX_LOOKBACK_DAYS * DAY;
-  const want = opts.userId && opts.userId > 0 ? opts.userId : 0;
+  const want = opts.externalId ? String(opts.externalId) : '';
 
   let out: ArchiveLine[] = [];
   for (let d = 0; d < MAX_LOOKBACK_DAYS; d++) {
     const ts = Date.now() - d * DAY;
     if (ts < since) break;
-    const chunk = readDay(fileFor(key, ts)).filter((l) => l.ts >= since && (!want || l.u === want));
+    const chunk = readDay(fileFor(key, ts)).filter(
+      (l) => l.ts >= since && (!want || l.e === want || String(l.u) === want),
+    );
     out = chunk.concat(out);
     if (out.length >= limit) break;
   }

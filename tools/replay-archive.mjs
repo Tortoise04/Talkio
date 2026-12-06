@@ -76,8 +76,9 @@ function toMsg(row, key) {
   const kind = key.startsWith('g:') ? 'group' : 'private';
   return {
     key,
-    messageId: row.ts,
+    messageId: String(row.ts),
     userId: Number(row.u) || 0,
+    externalId: String(row.e ?? row.u ?? ''),
     name: String(row.n || ''),
     text: String(row.t || ''),
     atMe: false,

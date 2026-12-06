@@ -123,7 +123,7 @@ function systemFor(mem, text) {
       selfName: '鱼',
       now: NOW,
       isNight: false,
-      trigger: { name: '小李', userId: 30001, text, atMe: false, mentionedName: false, answeredMe: true, burst: 1 },
+      trigger: { name: '小李', text, atMe: false, mentionedName: false, answeredMe: true, burst: 1 },
       memory: mem,
     })[0].content,
   );

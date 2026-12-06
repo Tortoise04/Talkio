@@ -57,9 +57,10 @@ const GKEY = 'g_283171942';
 const PKEY = 'p_10001';
 
 function msg(over = {}) {
-  return {
+  const m = {
     key: GKEY,
     messageId: 1,
+    // userId 只有对照物 gate-legacy.ts 还在读；新 gate 读 externalId
     userId: 111111,
     name: '某人',
     text: '今天天气不错',
@@ -70,6 +71,9 @@ function msg(over = {}) {
     images: [],
     ...over,
   };
+  // 两者同源：QQ 的 externalId 就是 QQ 号的字符串形式；userId 0 表示"没有发送者"
+  m.externalId = m.userId ? String(m.userId) : '';
+  return m;
 }
 
 function chat(over = {}) {

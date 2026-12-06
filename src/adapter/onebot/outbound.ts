@@ -54,8 +54,6 @@ export function toSegments(
       case 'reply':
         segs.push({ type: 'reply', data: { id: Number(o.id) } });
         break;
-      case 'poke':
-        throw new UnsupportedOutgoing(o.type);
     }
   }
   return segs;

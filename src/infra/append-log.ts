@@ -2,7 +2,7 @@
  * 会话缓冲的落盘实现：追加一行，偶尔整理。
  *
  * 一个会话一个文件 `<dir>/<safeKey>.jsonl`，每行是一段 JSON：
- *   {"t":"msg","v":{role,name,text,ts,userId}}     一条消息
+ *   {"t":"msg","v":{role,name,text,ts,externalId}} 一条消息
  *   {"t":"meta","v":{kind,id,name,turns,lastActive,lastSpoke,unanswered}}
  *
  * 为什么不是整份 json：整份写回是"新增 176 字节、重写 70 KB"（400 条会话实测）。

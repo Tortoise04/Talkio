@@ -1,7 +1,7 @@
 import type { StoredMsg } from './types.ts';
 
 /** 一批入站消息的最小特征（够用来在窗口里认人） */
-export type BatchMark = { ts: number; userId: number; text: string };
+export type BatchMark = { ts: number; externalId: string; text: string };
 
 /**
  * 取「本轮之前」的会话窗口。
@@ -20,7 +20,7 @@ export function historyBefore(win: StoredMsg[], batch: BatchMark[]): StoredMsg[]
   const tail = batch[batch.length - 1]!;
   for (let i = win.length - 1; i >= 0; i--) {
     const m = win[i]!;
-    if (m.role === 'them' && m.ts === tail.ts && m.userId === tail.userId && m.text === tail.text) {
+    if (m.role === 'them' && m.ts === tail.ts && m.externalId === tail.externalId && m.text === tail.text) {
       const head = i + 1 - batch.length;
       if (head >= 0) return win.slice(0, head);
       break;

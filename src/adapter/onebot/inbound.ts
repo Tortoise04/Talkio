@@ -56,7 +56,6 @@ export function toIncoming(ev: MessageEvent, deps: InboundDeps): Incoming | null
     channel: deps.channel,
     externalId: String(ev.user_id),
     messageId: String(ev.message_id),
-    userId: Number(ev.user_id),
     name: senderName,
     chatName: kind === 'group' ? deps.groupName?.(Number(ev.group_id)) : undefined,
     text: displayText,

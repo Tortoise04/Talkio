@@ -55,7 +55,7 @@ export class Gate {
     const b = cfg.behavior;
     const no = (reason: string): Decision => ({ reply: false, reason, score: 0 });
 
-    if (msg.userId === 0) return no('无发送者');
+    if (!msg.externalId) return no('无发送者');
     if (chat.kind === 'private') {
       if (cfg.allow.friends !== 'all' && !cfg.allow.friends.includes(chat.id)) return no('不在允许的私聊列表');
     } else {
@@ -108,7 +108,7 @@ export class Gate {
     let p = b.group.replyChance;
     // 主人在群里说话：明显更想接，但不会像被 @ 那样必回
     const isOwner =
-      args.ownerSpeaking ?? (!!b.owner && String(msg.userId) === String(b.owner));
+      args.ownerSpeaking ?? (!!b.owner && msg.externalId === String(b.owner));
     if (isOwner) p = Math.max(p, 0.45);
     if (QUESTIONISH.test(msg.text)) p += 0.06;
     if (msg.text.length < 3) p *= 0.4;

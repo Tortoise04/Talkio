@@ -264,7 +264,7 @@ export class Runtime {
     // 会话名：私聊用对方昵称，群聊只能用群名 —— 传说话人的名字会把群名顶掉
     this.#conversations?.get(ev.key, ev.chatKind, ev.chatId, chatNameOf(ev));
     this.#proactive.touched(ev.key);
-    this.#archive?.append(ev.key, { ts: ev.ts, userId: ev.userId, name: ev.name, text: ev.text });
+    this.#archive?.append(ev.key, { ts: ev.ts, externalId: ev.externalId, name: ev.name, text: ev.text });
 
     // 图先落一份：不一定回这条，但随时可能有人接着说「把这个存成表情」
     if (ev.images?.length) {
@@ -323,7 +323,7 @@ export class Runtime {
       name: ev.name,
       text: ev.text,
       ts: ev.ts,
-      userId: ev.userId,
+      externalId: ev.externalId,
     });
   }
 
@@ -684,7 +684,6 @@ export class Runtime {
       externalId: conv.id,
       personId: `${channel}:${conv.id}`,
       messageId: '',
-      userId: 0,
       name: '（没人说话）',
       text: '',
       atMe: false,
@@ -789,7 +788,6 @@ export class Runtime {
       externalId: personId,
       personId,
       messageId: '',
-      userId: 0,
       name: '我',
       text: body,
       atMe: true,
@@ -801,7 +799,7 @@ export class Runtime {
     // 快照在记录之前：同一句不能既出现在 history 里，又当成本轮那句再说一遍
     const history = this.#conversations?.window(key) ?? [];
     this.#conversations?.record(key, { role: 'them', name: '我', text: body, ts: now });
-    this.#archive?.append(key, { ts: now, userId: 0, name: '我', text: body });
+    this.#archive?.append(key, { ts: now, externalId: '', name: '我', text: body });
 
     const res = await replier.compose({
       ev,
@@ -1075,8 +1073,9 @@ export class Runtime {
   }
 
   #isOwner(ev: Incoming): boolean {
-    if (ev.personId) return this.#ownerPersons().has(ev.personId);
-    return this.#ownerIds().includes(String(ev.userId));
+    // 只剩一条路：适配器给 externalId，core 解析成 personId，主人名单比 personId。
+    // 没有"数值 id 兜底"了 —— 那种兜底只对 QQ 成立，正是要清掉的东西。
+    return ev.personId ? this.#ownerPersons().has(ev.personId) : false;
   }
 
   #selfName(ev: Incoming): string {

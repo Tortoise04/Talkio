@@ -93,7 +93,6 @@ const compose = (reply, extra = {}, over = {}) =>
       key: 'p:1',
       kind: 'private',
       externalId: '1',
-      userId: 1,
       name: '小李',
       text: '在吗',
       ts: Date.now(),
@@ -153,7 +152,6 @@ const evWith = (images, text = '[图片]') => ({
   key: 'p:1',
   kind: 'private',
   externalId: '1',
-  userId: 1,
   name: '小李',
   text,
   ts: Date.now(),
@@ -325,7 +323,7 @@ function sinkSpy() {
   const { sink } = sinkSpy();
   const conv = { key: 'p:9' };
   const ev = {
-    channel: 'qq', key: 'p:9', kind: 'private', externalId: '9', userId: 9, name: '主人',
+    channel: 'qq', key: 'p:9', kind: 'private', externalId: '9', name: '主人',
     text: '把这个存成表情', ts: Date.now(), messageId: 9,
     atMe: false, answeredMe: false, mentionedName: false, images: [], hasImage: false,
   };

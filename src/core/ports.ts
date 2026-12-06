@@ -46,7 +46,7 @@ export interface KeyValueStore {
 export interface ArchiveSink {
   append(
     key: string,
-    m: { ts: number; userId?: number; name: string; text: string },
+    m: { ts: number; externalId?: string; name: string; text: string },
   ): void;
 }
 

@@ -24,7 +24,7 @@ function makeInput(over = {}) {
     now: new Date('2026-11-29T20:00:00+08:00'),
     isNight: false,
     chat: { key: 'p:30001', kind: 'private', id: '30001', name: '小李' },
-    history: [{ role: 'them', name: '小李', text: '在干嘛', ts: Date.now(), userId: 30001 }],
+    history: [{ role: 'them', name: '小李', text: '在干嘛', ts: Date.now(), externalId: '30001' }],
     trigger: { name: '小李', atMe: false, mentionedName: false, answeredMe: true, burst: 1 },
     ...over,
   };

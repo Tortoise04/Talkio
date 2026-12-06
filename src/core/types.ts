@@ -4,9 +4,9 @@
  * 这里不出现任何协议名词：没有 OneBot、没有 MessageSegment、没有 sub_type 语义。
  * 适配器负责把协议事件翻译成这些类型。
  *
- * 关于 `Incoming.userId`：它暂时还是 number（QQ 号的数值形式）。Gate 是冻结搬过来的，
- * 它的 owner 判断直接比这个值。等 M5 之后单独一轮把 owner 判断换成 personId，
- * 那时 userId 就可以彻底删掉。**别在 M2/M4 顺手改它** —— 会让搬迁对拍失去参照物。
+ * 身份只有两种表达：`externalId`（渠道内的原始 id，字符串）与 `personId`
+ * （跨渠道身份，由 core 解析）。没有"数值 id"这种东西 —— QQ 号只是 externalId
+ * 的一种取值，飞书的 open_id 是另一种，core 都不该知道谁是谁。
  */
 
 /** 渠道标识：以后可以有 app / wechat / feishu */
@@ -57,8 +57,6 @@ export type Incoming = {
   personId?: PersonId;
   /** 渠道内的消息 id。字符串：各家 id 空间不同，core 只当不透明值 */
   messageId: string;
-  /** 协议端的数值 id，Gate 的 owner 判断在用。M5 之后由 personId 取代。 */
-  userId: number;
   name: string;
   /**
    * 群名。群消息里 `name` 是"谁说的"，会话名得用这个 ——
@@ -100,6 +98,5 @@ export type Outgoing =
   | { type: 'sticker'; file: string }
   /** 本地语音文件（mp3 绝对路径）。QQ 侧由 NapCat 转 silk */
   | { type: 'voice'; file: string; text?: string }
-  | { type: 'poke'; userId: number }
   /** 引用回复：挂在消息最前面，指向被引的那条（群聊里"接话"用） */
   | { type: 'reply'; id: string };

@@ -223,7 +223,7 @@ const sceneOf = (role, terms = ['快递']) =>
     selfName: '鱼',
     now: new Date(NOW),
     isNight: false,
-    trigger: { name: '小李', userId: 30001, text: '在吗', atMe: true, mentionedName: false, answeredMe: false, burst: 1 },
+    trigger: { name: '小李', text: '在吗', atMe: true, mentionedName: false, answeredMe: false, burst: 1 },
   };
   const withMem = buildMessages({ ...base, memory: r })[0].content;
   check('10a 有画像时 prompt 含记忆段', String(withMem).includes('【他是谁】'));

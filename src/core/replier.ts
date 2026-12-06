@@ -240,7 +240,6 @@ export class Replier {
       justSavedTag: this.#recentSaved(input.ev.key),
       trigger: {
         name: input.ev.name,
-        userId: input.ev.userId,
         text: input.ev.text,
         atMe: Boolean(input.ev.atMe),
         mentionedName: Boolean(input.ev.mentionedName),

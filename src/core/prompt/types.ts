@@ -20,12 +20,12 @@ export type StoredMsg = {
   name: string;
   text: string;
   ts: number;
-  userId?: number;
+  /** 渠道内的发送者 id。同名同毫秒要认出是不是同一个人，就靠它 */
+  externalId?: string;
 };
 
 /** 关系记忆的最小视图 */
 export type RelationView = {
-  userId: number;
   name: string;
   alias?: string;
   note?: string;
@@ -49,7 +49,6 @@ export type ChatView = {
 /** 这一轮的触发信息 */
 export type PromptTrigger = {
   name: string;
-  userId: number;
   text: string;
   atMe: boolean;
   mentionedName: boolean;

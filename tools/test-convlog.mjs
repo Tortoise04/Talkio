@@ -29,7 +29,7 @@ function ok(name, cond, extra = '') {
 const dir = path.join('.tmp', `test-convlog-${Date.now()}`);
 fs.mkdirSync(dir, { recursive: true });
 
-const msg = (i, role = 'them') => ({ role, name: '小李', text: `第${i}条`, ts: 1_700_000_000_000 + i, userId: 30001 });
+const msg = (i, role = 'them') => ({ role, name: '小李', text: `第${i}条`, ts: 1_700_000_000_000 + i, externalId: '30001' });
 const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').length;
 
 try {
@@ -116,7 +116,7 @@ try {
     convs.record('p:7', msg(1));
     convs.record('p:7', msg(2));
 
-    const incoming = { role: 'them', name: '小李', text: '出来玩', ts: 1_700_000_000_100, userId: 30001 };
+    const incoming = { role: 'them', name: '小李', text: '出来玩', ts: 1_700_000_000_100, externalId: '30001' };
     convs.record('p:7', incoming); // #accept 同步记录：崩在合批窗口里也不丢
     // #process 同序：取窗口后切掉本批
     const history = historyBefore(convs.window('p:7'), [incoming]);
@@ -150,18 +150,18 @@ try {
     const convs = new Conversations({ log: new AppendLog({ dir: dir8 }), maxStored: 20, windowSize: 30 });
     convs.get('g:8', 'group', '8', '老群');
     const sameMs = 1_700_000_000_000;
-    const img1 = { role: 'them', name: '甲', text: '[图片]', ts: sameMs, userId: 11 };
-    const img2 = { role: 'them', name: '甲', text: '[图片]', ts: sameMs, userId: 11 };
+    const img1 = { role: 'them', name: '甲', text: '[图片]', ts: sameMs, externalId: '11' };
+    const img2 = { role: 'them', name: '甲', text: '[图片]', ts: sameMs, externalId: '11' };
     convs.record('g:8', img1);
     convs.record('g:8', img2);
     const h = historyBefore(convs.window('g:8'), [img2]);
     ok('8 同毫秒：更早那条没被误伤', h.length === 1 && h[0].text === '[图片]', JSON.stringify(h.map((m) => m.ts)));
 
-    convs.record('g:8', { role: 'them', name: '乙', text: '打', ts: sameMs + 5, userId: 12 });
-    convs.record('g:8', { role: 'them', name: '丙', text: '来', ts: sameMs + 9, userId: 13 });
+    convs.record('g:8', { role: 'them', name: '乙', text: '打', ts: sameMs + 5, externalId: '12' });
+    convs.record('g:8', { role: 'them', name: '丙', text: '来', ts: sameMs + 9, externalId: '13' });
     const batch = [
-      { ts: sameMs + 5, userId: 12, text: '打' },
-      { ts: sameMs + 9, userId: 13, text: '来' },
+      { ts: sameMs + 5, externalId: '12', text: '打' },
+      { ts: sameMs + 9, externalId: '13', text: '来' },
     ];
     const h2 = historyBefore(convs.window('g:8'), batch);
     ok('8 多条一批：整段切掉，只留更早的', h2.length === 2 && h2.every((m) => m.text === '[图片]'), JSON.stringify(h2.map((m) => m.text)));
