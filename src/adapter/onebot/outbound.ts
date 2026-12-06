@@ -52,7 +52,7 @@ export function toSegments(
         break;
       }
       case 'reply':
-        segs.push({ type: 'reply', data: { id: o.id } });
+        segs.push({ type: 'reply', data: { id: Number(o.id) } });
         break;
       case 'poke':
         throw new UnsupportedOutgoing(o.type);

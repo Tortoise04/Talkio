@@ -1,7 +1,7 @@
 /**
  * 入站翻译的用例集：OneBot 原始事件 → 期望的 Incoming。
  *
- * 为什么要有这一层：`atMe` / `mentionedName` / `answeredMe` / `atTargets` 是 Gate 的输入，
+ * 为什么要有这一层：`atMe` / `mentionedName` / `answeredMe` 是 Gate 的输入，
  * 翻译错了**不会报错**，只会让鱼莫名变吵或变哑。对拍时只比对 Decision 是查不出原因的，
  * 所以先把翻译本身钉死成黄金用例，再看下游。
  *
@@ -62,22 +62,22 @@ export const CASES = [
   {
     name: '群·@我',
     event: g([at(SELF_ID, SELF_NAME), t('有人吗')]),
-    expect: { key: 'g:20001', text: '@阿七有人吗', atMe: true, atTargets: null },
+    expect: { key: 'g:20001', text: '@阿七有人吗', atMe: true },
   },
   {
     name: '群·@全体',
     event: g([at('all', '全体成员'), t('开会')]),
-    expect: { text: '@全体成员开会', atMe: false, atTargets: null },
+    expect: { text: '@全体成员开会', atMe: false },
   },
   {
     name: '群·@别人',
     event: g([at(99999, '张三'), t('你好')]),
-    expect: { text: '@张三你好', atMe: false, atTargets: [99999] },
+    expect: { text: '@张三你好', atMe: false },
   },
   {
     name: '群·@我和别人',
     event: g([at(SELF_ID, SELF_NAME), at(88888, '李四'), t('来')]),
-    expect: { atMe: true, atTargets: [88888] },
+    expect: { atMe: true },
   },
   {
     name: '群·回复我的消息',
@@ -87,7 +87,7 @@ export const CASES = [
   {
     name: '群·回复别人的消息',
     event: g([reply(777), t('这啥')]),
-    expect: { answeredMe: false, replyToMessageId: 777 },
+    expect: { answeredMe: false },
   },
   {
     name: '群·叫到名字（没@）',

@@ -25,7 +25,7 @@ export interface OutboundPort {
   /** 返回该渠道的消息 id；发不出去返回 null */
   send(target: ReplyTarget, out: Outgoing[]): Promise<string | null>;
   /** 表情回应 */
-  react(target: ReplyTarget, messageId: number, code?: string): Promise<boolean>;
+  react(target: ReplyTarget, messageId: string, code?: string): Promise<boolean>;
 }
 
 /**

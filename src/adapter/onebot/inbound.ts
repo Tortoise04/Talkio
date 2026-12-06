@@ -49,19 +49,13 @@ export function toIncoming(ev: MessageEvent, deps: InboundDeps): Incoming | null
   const hasStickerImage = images.some((i) => i.isSticker);
   const displayText = text || (hasStickerImage ? '[表情包]' : '[图片]');
 
-  // 这条消息 @ 了谁（不含自己、不含 @全体成员）
-  const atTargets = Array.isArray(ev.message)
-    ? ev.message
-        .filter((s) => s.type === 'at')
-        .map((s) => Number((s.data as { qq?: string | number } | undefined)?.qq))
-        .filter((n) => Number.isFinite(n) && n > 0 && n !== selfId)
-    : [];
-
   return {
     key,
+    chatKind: kind,
+    chatId: id,
     channel: deps.channel,
     externalId: String(ev.user_id),
-    messageId: Number(ev.message_id),
+    messageId: String(ev.message_id),
     userId: Number(ev.user_id),
     name: senderName,
     chatName: kind === 'group' ? deps.groupName?.(Number(ev.group_id)) : undefined,
@@ -71,8 +65,6 @@ export function toIncoming(ev: MessageEvent, deps: InboundDeps): Incoming | null
     answeredMe,
     ts: Date.now(),
     images,
-    hasSticker: images.some((i) => i.subType === 1),
-    replyToMessageId: replyId ? Number(replyId) : undefined,
-    atTargets: atTargets.length ? atTargets : undefined,
+    hasSticker: images.some((i) => i.isSticker),
   };
 }

@@ -165,11 +165,11 @@ export class OneBotAdapter implements InboundPort, OutboundPort {
     return got?.path ?? null;
   }
 
-  async react(target: ReplyTarget, messageId: number, code = '128'): Promise<boolean> {
+  async react(target: ReplyTarget, messageId: string, code = '128'): Promise<boolean> {
     if (this.#dryRun()) {
       log.info(`[dry-run] 本该给 ${target.chatKey} 的消息 ${messageId} 贴表情 ${code}`);
       return true;
     }
-    return this.#client.emojiLike(messageId, code);
+    return this.#client.emojiLike(Number(messageId), code);
   }
 }

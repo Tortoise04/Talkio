@@ -34,7 +34,6 @@ export type Identity = {
 export type MediaRef = {
   url: string;
   file: string;
-  subType: number;
   summary: string;
   /** 表情包 / 动图：这种不该被"看图描述"，只当情绪 */
   isSticker: boolean;
@@ -42,14 +41,22 @@ export type MediaRef = {
 
 /** 进站的一条消息。判定与记忆只认这个结构。 */
 export type Incoming = {
-  /** 渠道内会话标识，QQ 上是 g:123 / p:456 */
+  /**
+   * 会话标识，全进程唯一。内容由适配器决定 —— core 只当**不透明键**用
+   * （内存缓存键 + 落盘文件名），不再从里面解析群/私聊。
+   */
   key: string;
+  /** 群聊还是私聊。由适配器给，core 不再靠 key 的首字母猜 */
+  chatKind: 'private' | 'group';
+  /** 会话自己的 id：群聊是群号，私聊是对方 id。落盘与主动搭话要用它 */
+  chatId: string;
   channel: ChannelId;
   /** 该渠道下的原始发送者 id（字符串形式）。由适配器给。 */
   externalId: string;
   /** 由 core 的 identity.resolve() 填 —— 适配器不填这一项 */
   personId?: PersonId;
-  messageId: number;
+  /** 渠道内的消息 id。字符串：各家 id 空间不同，core 只当不透明值 */
+  messageId: string;
   /** 协议端的数值 id，Gate 的 owner 判断在用。M5 之后由 personId 取代。 */
   userId: number;
   name: string;
@@ -67,10 +74,6 @@ export type Incoming = {
   images: MediaRef[];
   /** 对方发的是表情包 */
   hasSticker?: boolean;
-  /** 引用回复时，被引用那条的消息 id */
-  replyToMessageId?: number;
-  /** 这条消息里 @ 的其他人（不含自己、不含 @全体成员） */
-  atTargets?: number[];
 };
 
 /** 判定需要的会话信息。store 里的 Chat 结构上满足它，不需要继承或改造。 */
@@ -99,4 +102,4 @@ export type Outgoing =
   | { type: 'voice'; file: string; text?: string }
   | { type: 'poke'; userId: number }
   /** 引用回复：挂在消息最前面，指向被引的那条（群聊里"接话"用） */
-  | { type: 'reply'; id: number };
+  | { type: 'reply'; id: string };

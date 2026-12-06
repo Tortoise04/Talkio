@@ -101,7 +101,6 @@ const compose = (reply, extra = {}, over = {}) =>
       atMe: false,
       answeredMe: false,
       mentionedName: false,
-      atTargets: [],
       images: [],
       hasImage: false,
     },
@@ -162,7 +161,6 @@ const evWith = (images, text = '[图片]') => ({
   atMe: false,
   answeredMe: false,
   mentionedName: false,
-  atTargets: [],
   images,
   hasImage: images.length > 0,
 });
@@ -329,7 +327,7 @@ function sinkSpy() {
   const ev = {
     channel: 'qq', key: 'p:9', kind: 'private', externalId: '9', userId: 9, name: '主人',
     text: '把这个存成表情', ts: Date.now(), messageId: 9,
-    atMe: false, answeredMe: false, mentionedName: false, atTargets: [], images: [], hasImage: false,
+    atMe: false, answeredMe: false, mentionedName: false, images: [], hasImage: false,
   };
   const inst = makeReplier('嗯[存表情]', undefined, { stickers: sink });
   await inst.compose({

@@ -102,16 +102,12 @@ export type RuntimeOptions = {
 
 type ChatState = ChatRef & { name: string };
 
-function kindOf(key: string): 'private' | 'group' | 'app' {
-  return key.startsWith('g:') ? 'group' : 'private';
-}
-
 /**
  * 会话名。群聊必须用群名，拿不到就传空串（`Conversations.get()` 只在不空时才改名）——
  * 传说话人的昵称会把群名顶掉，这也是"群名一会儿一个样"的成因。
  */
 function chatNameOf(ev: Incoming): string {
-  return kindOf(ev.key) === 'group' ? (ev.chatName ?? '') : ev.name;
+  return ev.chatKind === 'group' ? (ev.chatName ?? '') : ev.name;
 }
 
 export class Runtime {
@@ -266,8 +262,7 @@ export class Runtime {
     // 「不重复」不靠推迟记录，靠取 history 时按批次起点过滤（#process）。
     // 「照收照记」由三条路径各自保证：暂停期、故事请求、以及下面的正常入队。
     // 会话名：私聊用对方昵称，群聊只能用群名 —— 传说话人的名字会把群名顶掉
-    const kind = kindOf(ev.key);
-    this.#conversations?.get(ev.key, kind, ev.key.slice(2), chatNameOf(ev));
+    this.#conversations?.get(ev.key, ev.chatKind, ev.chatId, chatNameOf(ev));
     this.#proactive.touched(ev.key);
     this.#archive?.append(ev.key, { ts: ev.ts, userId: ev.userId, name: ev.name, text: ev.text });
 
@@ -341,8 +336,8 @@ export class Runtime {
     const last = batch[batch.length - 1]!;
 
     const chat =
-      this.#conversations?.get(key, kindOf(key), key.slice(2), chatNameOf(last)) ??
-      this.chatOf(key, kindOf(key), key.slice(2), last.name);
+      this.#conversations?.get(key, last.chatKind, last.chatId, chatNameOf(last)) ??
+      this.chatOf(key, last.chatKind, last.chatId, last.name);
 
     // 记录已经同步发生在 #accept，所以这里要把本批切掉，否则模型看同一句两遍。
     // 切法在 historyBefore 里：认出本批最后一条、整段切，同毫秒的其他消息不误伤。
@@ -358,7 +353,6 @@ export class Runtime {
       : undefined;
 
     const ownerHere = batch.some((b) => this.#isOwner(b));
-    const atTargets = [...new Set(batch.flatMap((b) => b.atTargets ?? []))];
 
     const merged: Incoming = {
       ...last,
@@ -368,7 +362,6 @@ export class Runtime {
       answeredMe: batch.some((b) => b.answeredMe),
       images: batch.flatMap((b) => b.images),
       hasSticker: batch.some((b) => b.hasSticker),
-      atTargets: atTargets.length ? atTargets : undefined,
     };
 
     const isNight = this.#isNight();
@@ -462,7 +455,7 @@ export class Runtime {
     const res = runCommand({
       text: ev.text,
       key: ev.key,
-      kind: kindOf(ev.key),
+      kind: ev.chatKind,
       personId: ev.personId ?? ev.externalId,
       isOwner: this.#isOwner(ev),
       cfg: this.#cfg,
@@ -685,10 +678,12 @@ export class Runtime {
     // proactive 的召回只带身份/关系，不带任何旧事，这个兜底不会引出噪声。
     const fake: Incoming = {
       key: conv.key,
+      chatKind: conv.kind === 'group' ? 'group' : 'private',
+      chatId: conv.id,
       channel,
       externalId: conv.id,
       personId: `${channel}:${conv.id}`,
-      messageId: 0,
+      messageId: '',
       userId: 0,
       name: '（没人说话）',
       text: '',
@@ -788,10 +783,12 @@ export class Runtime {
     // App 里没有"群里谁在说话"，atMe 恒真 —— 这条就是冲我说的
     const ev: Incoming = {
       key,
+      chatKind: 'private',
+      chatId: personId,
       channel: 'app',
       externalId: personId,
       personId,
-      messageId: 0,
+      messageId: '',
       userId: 0,
       name: '我',
       text: body,
@@ -862,7 +859,7 @@ export class Runtime {
   async #say(
     ev: Incoming,
     chat: ChatState,
-    extra: { structuredText?: string; burst: number; quoteId?: number; history?: StoredMsg[] },
+    extra: { structuredText?: string; burst: number; quoteId?: string; history?: StoredMsg[] },
   ): Promise<void> {
     if (!this.#replier) {
       await this.#echoOut(ev, chat);
@@ -984,7 +981,7 @@ export class Runtime {
   async #tellStory(ev: Incoming, req: StoryRequest): Promise<void> {
     const out = this.#outbound.get(ev.channel);
     if (!out || !this.#replier) return;
-    const chat = this.#conversations?.get(ev.key, kindOf(ev.key), ev.key.slice(2), chatNameOf(ev)) ?? this.chatOf(ev.key, kindOf(ev.key), ev.key.slice(2), chatNameOf(ev));
+    const chat = this.#conversations?.get(ev.key, ev.chatKind, ev.chatId, chatNameOf(ev)) ?? this.chatOf(ev.key, ev.chatKind, ev.chatId, chatNameOf(ev));
     const target: ReplyTarget = { channel: ev.channel, chatKey: ev.key };
     log.think(`他要听故事${req.topic ? `：${req.topic}` : '（题材随意）'}${req.style ? `，要${req.style}的` : ''}`);
 

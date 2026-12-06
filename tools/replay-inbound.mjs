@@ -88,8 +88,6 @@ for (const c of CASES) {
     atMe: pass.atMe,
     mentionedName: pass.mentionedName,
     answeredMe: pass.answeredMe,
-    atTargets: pass.atTargets ?? null,
-    replyToMessageId: pass.replyToMessageId ?? null,
     images: pass.images.length,
     hasSticker: pass.hasSticker,
   };
