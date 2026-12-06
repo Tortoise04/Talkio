@@ -18,6 +18,9 @@ import { extractPrompt } from './prompts.ts';
 const MAX_PER_CALL = 2;
 /** 模型偶尔会输出超长句子，掐掉 */
 const MAX_TEXT = 30;
+const MAX_EVIDENCE = 100;
+/** 心理动机只能来自对方明确自述，不能由一次行为补出来 */
+const MOTIVE_RE = /喜欢|享受|故意|心理|潜意识|暗恋|吃醋|掌控|求饶|慌张|越.{0,6}越|爱.{0,6}(?:被骂|施压|求饶)/;
 
 const TYPES: FactType[] = ['identity', 'relation', 'preference', 'event', 'taboo'];
 const CONFS: Confidence[] = ['high', 'mid', 'low'];
@@ -70,22 +73,30 @@ export class Extractor {
       });
       const res = await this.#llm.chat({ messages, temperature: 0.2, maxTokens: 600 });
       const parsed = extractJson<{
-        facts?: { type?: string; text?: string; confidence?: string }[];
+        facts?: { type?: string; text?: string; confidence?: string; evidence?: string }[];
       }>(res.text);
       if (!parsed?.facts?.length) return [];
 
       const clean: Omit<Fact, 'id' | 'personId'>[] = [];
       for (const raw of parsed.facts.slice(0, MAX_PER_CALL)) {
         const text = String(raw.text ?? '').trim();
+        const evidence = String(raw.evidence ?? '').trim();
         const type = raw.type as FactType;
         if (!text || text.length > MAX_TEXT) continue;
+        if (!evidence || evidence.length > MAX_EVIDENCE) continue;
         if (!TYPES.includes(type)) continue;
+        const fromOther = input.transcript
+          .split(/\r?\n/)
+          .filter((line) => !line.startsWith('(你)：'))
+          .some((line) => line.includes(evidence));
+        if (!fromOther) continue;
+        if (MOTIVE_RE.test(text) && !MOTIVE_RE.test(evidence)) continue;
         const confidence = CONFS.includes(raw.confidence as Confidence)
           ? (raw.confidence as Confidence)
           : 'mid';
         // 事件会衰减，别永久占位
         const expiresAt = type === 'event' ? this.#now() + 30 * 86400_000 : undefined;
-        clean.push({ type, text, confidence, ts: this.#now(), expiresAt, group: input.group });
+        clean.push({ type, text, evidence, confidence, ts: this.#now(), expiresAt, group: input.group });
       }
       if (!clean.length) return [];
       return this.#store.addFacts(input.personId, clean);

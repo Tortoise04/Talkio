@@ -36,6 +36,8 @@ export type Fact = {
   confidence: Confidence;
   /** 从谁那儿知道的（第三人转述时用） */
   source?: PersonId;
+  /** 对方原话里的连续证据摘录；模型自己的话不算证据 */
+  evidence?: string;
   ts: number;
   /** 过期时间。event 类必填（默认 30 天），其余不填 */
   expiresAt?: number;

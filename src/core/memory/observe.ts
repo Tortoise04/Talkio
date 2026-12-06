@@ -1,10 +1,11 @@
 /**
  * A 通道：每条消息都跑的**规则写入**，零 LLM。
  *
- * 只做三件确定能做的事（不确定的一律不写，交给 B 通道的模型抽）：
+ * 只做四件确定能做的事（不确定的一律不写，交给 B 通道的模型抽）：
  *   1. taboo  —— 拥有者说"别提 / 别说 / 不许问"当场记下
  *   2. promise —— 拥有者说"记得 / 提醒我 / 别忘了"当场建一条 open
- *   3. 情形     —— 重算 scene（内存，不落盘）
+ *   3. cancel  —— 拥有者明确说"别喊了 / 不用提醒"时取消当前待办
+ *   4. 情形     —— 重算 scene（内存，不落盘）
  *
  * 为什么规则写在这里而不是让模型抽：规则错得可预测，模型抽的错不可预测。
  * 而且这两类恰恰是"错了代价最大"的 —— taboo 记漏会让鱼踩雷，promise 记漏会让鱼失约。
@@ -23,6 +24,9 @@ const TABOO_RE = /(别|不要|不许|不准)(再)?(提|说|问|聊)(?!了|过)([
 
 /** 答应的事：「记得」「提醒我」「别忘了」 */
 const PROMISE_RE = /(记得|提醒我|别忘了|别忘记|到时候)([^\s，。！？,.!?]{2,30})/;
+
+/** 明确取消提醒；不包含“别数了”这类无关指令 */
+const CANCEL_RE = /(?:别|不要)(?:再)?(?:喊|提醒|通知|叫|念叨|念)(?:了|啦)?|(?:不用|不需要|取消)(?:再)?(?:喊|提醒|通知|叫)|(?:提醒|通知|闹钟)(?:取消|不用了)/;
 
 export type ObserveInput = {
   key: string;
@@ -65,12 +69,18 @@ export class Observer {
   }
 
   /** 每条消息/每轮都调。返回这一轮新写进去的东西（日志用） */
-  observe(input: ObserveInput): { taboo: string[]; promise: string[]; scene: Scene } {
+  observe(input: ObserveInput): { taboo: string[]; promise: string[]; cancelled: string[]; scene: Scene } {
     const taboo: string[] = [];
     const promise: string[] = [];
+    const cancelled: string[] = [];
 
     if (input.isOwner) {
-      // 1) 立规矩
+      // 1) 明确取消先于新建，避免“别提醒了”被当成一句新提醒
+      if (CANCEL_RE.test(input.text)) {
+        cancelled.push(...this.#promises.cancelMatching(input.personId, input.text, input.key).map((f) => f.text));
+      }
+
+      // 2) 立规矩
       const m = TABOO_RE.exec(input.text);
       if (m) {
         const about = `${m[3]}${m[4]}`.trim();
@@ -87,7 +97,7 @@ export class Observer {
         }
       }
 
-      // 2) 答应的事
+      // 3) 答应的事
       const p = PROMISE_RE.exec(input.text);
       if (p) {
         const what = (p[2] ?? '').trim();
@@ -107,7 +117,7 @@ export class Observer {
       }
     }
 
-    // 3) 情景：每轮重算，不落盘
+    // 4) 情景：每轮重算，不落盘
     const scene = this.#scene.refresh({
       key: input.key,
       messages: input.messages,
@@ -119,6 +129,6 @@ export class Observer {
       pendingTasks: input.pendingTasks,
     });
 
-    return { taboo, promise, scene };
+    return { taboo, promise, cancelled, scene };
   }
 }

@@ -99,7 +99,7 @@ export class Curator {
    * 一轮结束。同步部分（A 通道）立刻做完，B/C 异步踢出去。
    * 返回同步部分的结果，方便日志。
    */
-  afterTurn(input: TurnInput): { scene: Scene; taboo: string[]; promise: string[] } {
+  afterTurn(input: TurnInput): { scene: Scene; taboo: string[]; promise: string[]; cancelled: string[] } {
     const now = this.#now();
     const pending = this.#promises
       .dueSoon(input.personId)

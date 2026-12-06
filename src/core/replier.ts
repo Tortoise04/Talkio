@@ -100,6 +100,46 @@ const SAVE_TOKEN = /[\[［【〔]\s*存表情\s*[:：]?\s*([^\]］】〕]{0,12})
 const SAID_SAVED = /存(起来|好|下|住)|保存/;
 const STICKER_TOKEN = /[\[【]\s*表情\s*[:：]\s*([^\]】]{1,12})\s*[\]】]/g;
 
+/** 只有进度/完成声明、没有交付内容的气泡。故事里的第三人称动作不走这个分支。 */
+const EMPTY_ACTION_PREFIX = /^(?:好呀|好|行|嗯|呜|别|那|我|这就|在|正在|写|贴|发|做|弄|真的|真|快)/;
+const EMPTY_ACTION_PATTERNS = [
+  /(?:在|正在)(?:写|贴|发|做|弄)(?:呢|着|了|嘛|啦|哦|。|！|$)/,
+  /(?:写|做|弄)(?:完|好)了/,
+  /(?:我)?(?:这)?就(?:真|真的)?(?:写|贴|发|做|弄)(?:那个|这个|短|一|给|出|完|好|，|。|！|呢|嘛|啦|哦|了|$)/,
+  /(?:我)?(?:先|马上|重新|再|真|真的)(?:在)?(?:写|贴|发|做|弄)(?:那个|这个|短|一|给|出|完|好|，|。|！|呢|嘛|啦|哦|了|$)/,
+  /(?:我)?(?:贴|发|写)(?:出来|出去|上去|上来|完|好|了)(?:给你看|哦|了|嘛|啦|呀|。|！|$)/,
+  /我(?:贴|发|写)我(?:贴|发|写)/,
+  /我都说(?:贴|发|写)了/,
+  /(?:贴|发|写)还不成/,
+  /就差最后/,
+];
+
+function isEmptyActionClaim(text: string): boolean {
+  const clean = text.trim();
+  return clean.length <= 80 && EMPTY_ACTION_PREFIX.test(clean) && EMPTY_ACTION_PATTERNS.some((re) => re.test(clean));
+}
+
+function stripEmptyActionClaims(text: string): { text: string; blocked: number } {
+  const kept: string[] = [];
+  let blocked = 0;
+  for (const part of text.split(/\|\|\||\r?\n/)) {
+    if (!part.trim()) continue;
+    if (isEmptyActionClaim(part)) blocked += 1;
+    else kept.push(part);
+  }
+  return { text: kept.join('|||'), blocked };
+}
+
+function hasVisibleContent(text: string): boolean {
+  return Boolean(
+    text
+      .replace(new RegExp(SAVE_TOKEN.source, 'g'), '')
+      .replace(new RegExp(STICKER_TOKEN.source, 'g'), '')
+      .replace(new RegExp(VOICE_TOKEN.source, 'g'), '')
+      .trim(),
+  );
+}
+
 export class Replier {
   #cfg: Config;
   #llm: LlmPort;
@@ -252,13 +292,33 @@ export class Replier {
       },
     });
 
-    const res = await this.#llm.chat({
-      messages,
-      temperature: this.#cfg.llm.temperature,
-      maxTokens: this.#cfg.llm.maxTokens,
-      retryOnTruncate: true,
-    });
-    let text = stripThink(res.text);
+    let text = '';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await this.#llm.chat({
+        messages,
+        temperature: this.#cfg.llm.temperature,
+        maxTokens: this.#cfg.llm.maxTokens,
+        retryOnTruncate: true,
+      });
+      const raw = stripThink(res.text);
+      const cleaned = stripEmptyActionClaims(raw);
+      if (cleaned.blocked) this.#note?.(`拦截 ${cleaned.blocked} 条无内容动作声明`, 'warn');
+      if (!cleaned.blocked || hasVisibleContent(cleaned.text)) {
+        text = cleaned.text;
+        break;
+      }
+      if (attempt === 0) {
+        messages.push(
+          { role: 'assistant', content: raw },
+          {
+            role: 'user',
+            content: '你刚才只说了进度或完成，没有交付内容。现在直接给出正文或回答；不要再声称正在做、已经做完、已经贴出或已经发送。做不到就只输出 [SKIP]。',
+          },
+        );
+      } else {
+        text = '这次没弄出来';
+      }
+    }
     if (SKIP_RE.test(text)) {
       return { text: null, bubbles: [], stickerTag: null, wantVoice: false, memoryChars: memory.chars, role, memory };
     }
@@ -388,27 +448,11 @@ export class Replier {
       .replace(STICKER_TOKEN, '')
       .replace(new RegExp(VOICE_TOKEN.source, 'g'), '')
       .trim();
+    const cleaned = stripEmptyActionClaims(text);
+    if (cleaned.blocked) this.#note?.(`故事拦截 ${cleaned.blocked} 条无内容动作声明`, 'warn');
+    text = cleaned.text.trim();
     const bubbles = text ? splitBubbles(text, this.#cfg) : [];
     return { text: text || null, bubbles, memoryChars: memory.chars };
   }
 
-  /**
-   * 说到了就算做到：注入的承诺里，关键词出现在回复中 → spoken。
-   * 判定靠规则，不靠模型输出完成标记（它不会老实给）。
-   */
-  settlePromises(personId: string, memory: RecallResult, reply: string): string[] {
-    const done: string[] = [];
-    for (const p of memory.promises) {
-      if (p.status !== 'open') continue;
-      const hit = [...p.text].some((ch, i) => {
-        const bigram = p.text.slice(i, i + 2);
-        return bigram.length === 2 && reply.includes(bigram);
-      });
-      if (hit) {
-        this.#promises.markSpoken(personId, p.id);
-        done.push(p.text);
-      }
-    }
-    return done;
-  }
 }

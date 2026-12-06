@@ -51,17 +51,22 @@ ok('空串切出空数组', () => {
 // ── Replier：只看它怎么处理模型吐出来的那串字，不调真模型 ──
 /** 顺手把最后一份 prompt 记下来：看图那几条断言要检查"描述有没有真的进 system" */
 let seenPrompt = '';
-const stub = (reply) => ({
-  chat: async (req) => {
-    seenPrompt = JSON.stringify(req.messages);
-    return { text: reply, finishReason: 'stop' };
-  },
-});
+const stub = (reply, onCall) => {
+  const replies = Array.isArray(reply) ? [...reply] : [reply];
+  return {
+    chat: async (req) => {
+      seenPrompt = JSON.stringify(req.messages);
+      onCall?.(req);
+      const text = replies.length > 1 ? replies.shift() : replies[0];
+      return { text, finishReason: 'stop' };
+    },
+  };
+};
 
 function makeReplier(reply, vision, extra = {}) {
   return new Replier({
     cfg,
-    llm: stub(reply),
+    llm: stub(reply, extra.onCall),
     persona: () => '（测试人设）',
     curator: {
       scene: { get: () => undefined, refresh: () => {}, set: () => {}, clear: () => {} },
@@ -74,10 +79,9 @@ function makeReplier(reply, vision, extra = {}) {
       addFacts: () => {},
       replaceFacts: () => {},
     },
-    promises: {
+    promises: extra.promises ?? {
       dueSoon: () => [],
       dueNow: () => [],
-      markSpoken: () => {},
     },
     stickerTags: () => ['开心', '累'],
     vision,
@@ -143,6 +147,72 @@ ok('SKIP 就是不说话', () => {
 const r5 = await compose('嗯|||好|||知道了');
 ok('多条气泡按配置上限收口', () => {
   assert.ok(r5.bubbles.length >= 1 && r5.bubbles.length <= cfg.behavior.humanize.maxBubbles);
+});
+
+console.log('\n行动真实性');
+
+let spokenCalls = 0;
+const pending = { id: 'p1', type: 'promise', text: '拿快递', status: 'open', confidence: 'high', ts: 1 };
+const mention = await compose('我跟你说了要拿快递', {
+  promises: {
+    dueSoon: () => [pending],
+    dueNow: () => [pending],
+    markSpoken: () => { spokenCalls++; },
+  },
+});
+ok('回复碰巧提到承诺内容也不改变待办状态', () => {
+  assert.equal(mention.text, '我跟你说了要拿快递');
+  assert.equal(spokenCalls, 0);
+  assert.equal(pending.status, 'open');
+});
+
+const originalEmptyClaims = [
+  '好呀，我就写那个睡醒的版本', '在写呢在写呢', '写完了写完了，毛笔都放下了',
+  '那我贴出来了哦', '嗯嗯在写了', '这就贴出来给你看', '呜…我先写短的一点点嘛',
+  '我这就贴，一段一段来', '我这就贴，第一段来啦', '我这就贴出来', '真的在贴了',
+  '别数了别数了，我贴还不成嘛', '呜…我贴我贴', '我这就贴', '别数了别数了，我真贴',
+  '呜…别别别，我贴我贴，真的贴出来了', '呜…我都说贴了嘛', '我真的在贴了嘛',
+  '呜…我这就贴，马上就贴', '我这就贴嘛', '我这就贴，真的', '我这就真贴，不磨蹭了',
+];
+const leakedClaims = [];
+for (const claim of originalEmptyClaims) {
+  const result = await compose(claim);
+  if (result.text !== '这次没弄出来' || result.bubbles.includes(claim)) leakedClaims.push(claim);
+}
+ok('原事故 22 条空承诺：无正文时全部拦截', () => {
+  assert.deepEqual(leakedClaims, []);
+});
+
+let retryCalls = 0;
+const delivered = await compose(['在写呢在写呢', '从前有条鱼，今天把故事讲完了。'], {
+  onCall: () => { retryCalls += 1; },
+});
+ok('只有进度声明时重试一次并直接交付正文', () => {
+  assert.equal(retryCalls, 2);
+  assert.deepEqual(delivered.bubbles, ['从前有条鱼，今天把故事讲完了']);
+  assert.ok(seenPrompt.includes('直接给出正文或回答'));
+});
+
+const mixed = await compose('写完了写完了|||从前有条鱼，今天把故事讲完了。');
+ok('完成声明和正文同时出现时，只保留正文', () => {
+  assert.deepEqual(mixed.bubbles, ['从前有条鱼，今天把故事讲完了']);
+});
+
+const narrative = await compose('他贴出来一张告示，上面写着今天休息。');
+ok('故事里的动作描写不误当空承诺', () => {
+  assert.equal(narrative.text, '他贴出来一张告示，上面写着今天休息');
+});
+
+const emptyStory = await makeReplier('我这就贴出来').composeStory({
+  ev: {
+    channel: 'qq', key: 'p:1', kind: 'private', externalId: '1', name: '小李', text: '编故事',
+    ts: Date.now(), messageId: 1, atMe: false, answeredMe: false, mentionedName: false, images: [], hasImage: false,
+  },
+  kind: 'private', chatName: '小李', history: [], selfName: '鱼', isNight: false, topic: null, style: null,
+});
+ok('故事路径也只认正文，不认“这就贴”', () => {
+  assert.equal(emptyStory.text, null);
+  assert.deepEqual(emptyStory.bubbles, []);
 });
 
 console.log('\n看图');

@@ -450,7 +450,8 @@ export class Runtime {
       `记忆：角色=${role}｜话题=${out.scene.topic || '（无）'}｜` +
         `开放事 ${out.scene.openThreads.length} 条` +
         (out.taboo.length ? `｜立规矩：${out.taboo.join('、')}` : '') +
-        (out.promise.length ? `｜记下承诺：${out.promise.join('、')}` : ''),
+        (out.promise.length ? `｜记下承诺：${out.promise.join('、')}` : '') +
+        (out.cancelled.length ? `｜取消提醒：${out.cancelled.join('、')}` : ''),
     );
     void replied;
   }
@@ -902,12 +903,6 @@ export class Runtime {
         log.think(`模型选择不说（注入记忆 ${chars} 字符）`);
         return;
       }
-      const done = this.#replier.settlePromises(
-        ev.personId ?? ev.externalId,
-        res.memory,
-        text,
-      );
-      if (done.length) log.think(`承诺已提到：${done.join('、')}`);
       log.think(
         `注入记忆 ${chars} 字符｜回复 ${text.length} 字` +
           (bubbles.length > 1 ? `｜${bubbles.length} 条气泡` : '') +
@@ -988,6 +983,13 @@ export class Runtime {
     const chat = this.#conversations?.get(ev.key, ev.chatKind, ev.chatId, chatNameOf(ev)) ?? this.chatOf(ev.key, ev.chatKind, ev.chatId, chatNameOf(ev));
     const target: ReplyTarget = { channel: ev.channel, chatKey: ev.key };
     log.think(`他要听故事${req.topic ? `：${req.topic}` : '（题材随意）'}${req.style ? `，要${req.style}的` : ''}`);
+    const sendFailure = async () => {
+      const text = '故事这次没编出来';
+      await out.send(target, [{ type: 'text', text }]);
+      chat.lastSpoke = this.#now();
+      this.#conversations?.record(ev.key, { role: 'me', name: chat.name, text, ts: this.#now() });
+      this.#gate.noteSend(ev.key);
+    };
 
     let res: { text: string | null; bubbles: string[]; memoryChars: number };
     try {
@@ -1003,10 +1005,12 @@ export class Runtime {
       });
     } catch (err) {
       log.error(`故事没编出来：${(err as Error).message}`);
+      await sendFailure();
       return;
     }
     if (!res.text) {
       log.think('模型没给出故事');
+      await sendFailure();
       return;
     }
     log.think(`故事 ${res.text.length} 字｜注入记忆 ${res.memoryChars} 字符`);

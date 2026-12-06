@@ -19,6 +19,8 @@ import { Observer } from '../src/core/memory/observe.ts';
 import { buildMessages } from '../src/core/prompt/build.ts';
 import { parseWhen, humanWhen } from '../src/core/when.ts';
 import { runCommand } from '../src/core/commands.ts';
+import { Extractor } from '../src/core/memory/extract.ts';
+import { rewritePrompt } from '../src/core/memory/prompts.ts';
 
 class MapStore {
   constructor() {
@@ -135,7 +137,7 @@ const sceneOf = (role, terms = ['快递']) =>
   check('5 L1 无转述式事实（写入时就拦掉）', bad.length === 0, `发现 ${bad.length} 条：${bad.map((b) => b.text).join('；')}`);
 }
 
-// ── 6. promise：注入 → 说到 → spoken ──
+// ── 6. promise：口头关键词不算履行，历史 spoken 仍是待办 ──
 {
   const store = fresh();
   const book = new PromiseBook(store, () => NOW);
@@ -149,14 +151,12 @@ const sceneOf = (role, terms = ['快递']) =>
     dueNow: book.dueNow(P),
   });
   check('6a 待履行承诺被注入', r.promises.some((x) => x.id === p.id), `实际 ${r.promises.length} 条`);
-  // 模型说出了它（不是 SKIP）→ 标 spoken
-  book.markSpoken(P, p.id);
+  // 构造旧版本遗留状态：口头提到过，不等于事情真的做完了。
+  store.closePromise(P, p.id, 'spoken');
   const after = store.facts(P).find((f) => f.id === p.id);
-  check('6b 说到之后状态 = spoken', after.status === 'spoken', `实际 ${after.status}`);
-  // 下一轮才算 done
-  book.settleSpoken(P, undefined);
-  const later = store.facts(P).find((f) => f.id === p.id);
-  check('6c 同轮不结算、仍是 spoken', later.status === 'spoken', `实际 ${later.status}`);
+  check('6b 历史 spoken 不得变成 done', after.status === 'spoken', `实际 ${after.status}`);
+  check('6c 历史 spoken 仍在待履行池', book.openOnes(P).some((x) => x.id === p.id));
+  check('6d 历史 spoken 仍可到期兜底', store.markMissedOne(P, p.id)?.status === 'missed');
 }
 
 // ── 7. 空段不出标题 ──
@@ -313,6 +313,80 @@ const sceneOf = (role, terms = ['快递']) =>
   const bad = runCommand(ctx('/提醒 9'));
   check('14e 越界给提示不报错', bad.text.includes('一共 1 件'), bad.text);
   check('14f 没欠着时给说法', runCommand(ctx('/提醒 1')).text.includes('不做了'), '');
+}
+
+// ── 15 自然语言取消：只取消明确的当前会话提醒 ──────────────────────
+{
+  const store = new MemoryStore({ store: new MapStore() });
+  const book = new PromiseBook(store, () => NOW);
+  const obs = new Observer({ store, promises: book, now: () => NOW });
+  const base = { key: 'p:10001', personId: P, messages: [], role: 'replied', isOwner: true, now: NOW };
+  const target = book.open(P, { text: '喊我填一次性求职补贴', dueAt: NOW + 3600_000, group: 'p:10001' });
+  const cancelled = obs.observe({ ...base, text: '别喊了' });
+  const remaining = book.openOnes(P);
+  check('15a “别喊了”取消当前唯一提醒', remaining.length === 0, `还剩 ${remaining.length} 条`);
+  check('15b 取消结果进入日志返回值', cancelled.cancelled?.length === 1, JSON.stringify(cancelled));
+  check('15c 取消后不再参与到期兜底', store.markMissedOne(P, target.id) === null);
+
+  const other = book.open(P, { text: '拿快递', dueAt: NOW + 3600_000, group: 'p:10001' });
+  obs.observe({ ...base, text: '别喊了', isOwner: false });
+  check('15d 非拥有者不能取消', book.openOnes(P).some((x) => x.id === other.id));
+
+  book.open(P, { text: '交房租', dueAt: NOW + 3600_000, group: 'p:10001' });
+  const ambiguous = obs.observe({ ...base, text: '别提醒了' });
+  check('15e 多条提醒且对象不明时不误删', book.openOnes(P).length === 2 && ambiguous.cancelled?.length === 0);
+  const specific = obs.observe({ ...base, text: '快递不用提醒了' });
+  check('15f 多条提醒下按内容取消一件', specific.cancelled?.length === 1 && book.openOnes(P).every((x) => x.text === '交房租'));
+}
+
+// ── 16 长期记忆：必须有对方原话证据，不能猜心理动机 ───────────────
+{
+  const runExtract = async (fact, transcript) => {
+    const store = new MemoryStore({ store: new MapStore(), now: () => NOW });
+    const extractor = new Extractor({
+      store,
+      selfName: '鱼',
+      now: () => NOW,
+      llm: { chat: async () => ({ text: JSON.stringify({ facts: [fact] }), finishReason: 'stop' }) },
+    });
+    const added = await extractor.run({ personId: P, personName: '小李', transcript });
+    return { store, added };
+  };
+  const valid = await runExtract(
+    { type: 'preference', text: '喜欢冰美式', confidence: 'high', evidence: '我喜欢冰美式' },
+    '小李：我喜欢冰美式',
+  );
+  check('16a 有对方原话证据才写入', valid.added.length === 1 && valid.added[0].evidence === '我喜欢冰美式');
+
+  const noEvidence = await runExtract(
+    { type: 'preference', text: '喜欢冰美式', confidence: 'high' },
+    '小李：我喜欢冰美式',
+  );
+  check('16b 缺证据不写入', noEvidence.added.length === 0);
+
+  const selfEvidence = await runExtract(
+    { type: 'preference', text: '喜欢冰美式', confidence: 'high', evidence: '我喜欢冰美式' },
+    '(你)：我喜欢冰美式',
+  );
+  check('16c 模型自己的话不能当对方证据', selfEvidence.added.length === 0);
+
+  const wrongEvidence = await runExtract(
+    { type: 'preference', text: '喜欢冰美式', confidence: 'high', evidence: '我喜欢热可可' },
+    '小李：我喜欢冰美式',
+  );
+  check('16d 编造证据不写入', wrongEvidence.added.length === 0);
+
+  const motive = await runExtract(
+    { type: 'preference', text: '喜欢用倒数施压，享受掌控节奏', confidence: 'mid', evidence: '3，2，1' },
+    '小李：3，2，1',
+  );
+  check('16e 单次倒计时不能推出享受掌控', motive.added.length === 0);
+
+  const prompt = rewritePrompt({
+    selfName: '鱼', personName: '小李', profile: [],
+    facts: [{ id: 'f1', personId: P, type: 'preference', text: '喜欢冰美式', confidence: 'high', ts: NOW, evidence: '我喜欢冰美式' }],
+  });
+  check('16f 收敛提示带原始证据', prompt.some((m) => m.content.includes('证据：我喜欢冰美式')));
 }
 
 console.log(failed ? `\n${failed} 项未通过` : '\n全部通过：召回按姿态、空段不诱导、承诺有生命周期');

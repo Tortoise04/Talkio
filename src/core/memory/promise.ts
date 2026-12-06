@@ -1,10 +1,12 @@
 /**
  * 承诺：唯一**有生命周期**的记忆。
  *
- *   open ──(到点前注入 + 我说了)──→ spoken ──(下一轮他没否认)──→ done
+ *   open ──(到点 +2h 还没兜底)──→ missed（保底直发后不再调度）
  *    │
- *    ├──(到点 +2h 还没说)──→ missed ──(保底直发)──→ done
- *    ├──(他说 /承诺 done N / 不用了)──→ done / dropped
+ *    └──(他说 /提醒 N / 别喊了)──→ dropped
+ *
+ * 口头提到不等于事情完成，不再自动把承诺标成 spoken/done。
+ * 旧数据里的 spoken 仍按待办读取，避免历史提醒永久消失。
  *
  * 价值只在 open 状态。终态就该失效：
  *   done    7 天后物理删掉（原话在 L0 归档里还在）
@@ -62,7 +64,7 @@ export class PromiseBook {
   openOnes(personId: PersonId): Fact[] {
     return this.#store
       .alive(personId, this.#now())
-      .filter((f) => f.type === 'promise' && f.status === 'open');
+      .filter((f) => f.type === 'promise' && (f.status === 'open' || f.status === 'spoken'));
   }
 
   /** 到点在即、可以"顺便提一句"的 */
@@ -81,33 +83,29 @@ export class PromiseBook {
     );
   }
 
-  /** 我说出来了 → spoken。没说"做完了"，只是"提到了" */
-  markSpoken(personId: PersonId, id: string): Fact | null {
-    return this.#store.closePromise(personId, id, 'spoken');
-  }
-
-  /** 他说不用了 → dropped */
+  /** 他明确说不用了 → dropped */
   drop(personId: PersonId, id: string): Fact | null {
     return this.#store.closePromise(personId, id, 'dropped');
   }
 
-  /**
-   * 一轮结束时调：上一轮 spoken 的，他没否认就算做到了。
-   * 返回这一轮新标 done 的（用于日志）。
-   */
-  settleSpoken(personId: PersonId, denyPattern = /没|不是|别|算了|不用/): Fact[] {
-    const now = this.#now();
-    const done: Fact[] = [];
-    for (const f of this.#store.facts(personId)) {
-      if (f.type !== 'promise' || f.status !== 'spoken' || !f.spokenAt) continue;
-      // 同一轮里刚说的不算（下次对话才算确认）
-      if (now - f.spokenAt < 1000) continue;
-      f.status = 'done';
-      done.push(f);
+  /** 自然语言取消：当前会话唯一待办可直接取消；多条时必须能按内容唯一匹配。 */
+  cancelMatching(personId: PersonId, text: string, group: string): Fact[] {
+    const candidates = this.openOnes(personId).filter((f) => f.group === group);
+    if (!candidates.length) return [];
+    let targets = candidates.length === 1 ? candidates : [];
+    if (!targets.length) {
+      const matched = candidates.filter((f) => {
+        if (text.includes(f.text)) return true;
+        return [...f.text].some((_, i) => {
+          const bigram = f.text.slice(i, i + 2);
+          return bigram.length === 2 && text.includes(bigram);
+        });
+      });
+      if (matched.length === 1) targets = matched;
     }
-    if (done.length) this.#store.replaceFacts(personId, this.#store.facts(personId));
-    void denyPattern;
-    return done;
+    return targets
+      .map((f) => this.drop(personId, f.id))
+      .filter((f): f is Fact => Boolean(f));
   }
 
   /** 到点太久没提 → missed（调用方负责保底直发原文） */

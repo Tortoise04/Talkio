@@ -7,8 +7,8 @@
  * 并且给反例、给自检句，让模型自己对照着删。
  *
  * 原则：
- *   记「他是个什么样的人」，不记「他说过哪些话」
- *   记「你俩什么关系」，不记「几点几分聊了什么」
+ *   记「有对方原话证据的身份、偏好和关系」，不猜心理动机
+ *   每条结论必须能回指到证据；证据不足时宁可不写
  */
 
 import type { LlmMessage } from '../prompt/types.ts';
@@ -36,10 +36,10 @@ export function extractPrompt(opts: {
         '',
         '你要找的是**关于这个人的结论**，不是他说过的话。',
         '',
-        '✓ 好的例子：',
-        '- [preference] 爱拿鱼的笨开玩笑，不太聊工作',
-        '- [identity] 在广州做设计，经常熬夜',
-        '- [relation] 养鱼的人，会惦记鱼吃没吃饭',
+        '✓ 好的例子（text 是结论，evidence 是对方原话里的连续摘录）：',
+        '- {"type":"preference","text":"喜欢冰美式","evidence":"我喜欢冰美式"}',
+        '- {"type":"identity","text":"在广州做设计","evidence":"我在广州做设计"}',
+        '- {"type":"relation","text":"和鱼是日常互逗的朋友","evidence":"我们是日常互逗的朋友"}',
         '',
         '✗ 坏的例子（这些是日志，不是记忆，一条都不许输出）：',
         '- [event] Dylan对鱼鱼说"想你了"',
@@ -47,10 +47,14 @@ export function extractPrompt(opts: {
         '',
         '硬规则：',
         '1. 每条不超过 30 字，是结论不是复述',
-        '2. 不许出现"说/回复/表示/告诉"加引号原话',
-        '3. 拿不准就别写 —— 宁缺勿滥，写错比不写糟',
-        '4. 最多 2 条，没有就给空数组',
-        '5. type 只能是 identity / relation / preference / event / taboo',
+        '2. 每条必须带 evidence：从对方某一行原话里逐字摘出的连续片段，不能改写、拼接或自己造',
+        '3. (你) 开头的是鱼自己的话，绝不允许拿来做对方的证据',
+        '4. 单次行为不升级成稳定性格；不推断享受、故意、暗恋、掌控、求饶等心理动机',
+        '5. 只有对方明确自述喜欢/享受时，才可记对应偏好；倒计时、骂人、催促本身不等于喜欢或享受',
+        '6. 不许出现"说/回复/表示/告诉"加引号原话',
+        '7. 拿不准就别写 —— 宁缺勿滥，写错比不写糟',
+        '8. 最多 2 条，没有就给空数组',
+        '9. type 只能是 identity / relation / preference / event / taboo',
         '   （promise 由规则写入，你不要输出）',
         '',
         '自检：把每条当成要对他说的话念一遍。如果像在背聊天记录，就删掉它。',
@@ -64,7 +68,7 @@ export function extractPrompt(opts: {
         '这是最近的一段聊天（从旧到新）：',
         opts.transcript,
         '',
-        '输出格式：{"facts":[{"type":"preference","text":"不超过30字的结论","confidence":"high|mid|low"}]}',
+        '输出格式：{"facts":[{"type":"preference","text":"不超过30字的结论","confidence":"high|mid|low","evidence":"对方原话里的连续片段"}]}',
       ].join('\n'),
     },
   ];
@@ -98,6 +102,7 @@ export function rewritePrompt(opts: {
         '   identity ≤2 行，relation ≤2 行，preference ≤3 行',
         '3. 一共不超过 7 行；没有就给空数组',
         '4. 事件（哪天发生了什么）不要写进来 —— 那个另有地方放',
+        '5. 只能收敛已有事实及其证据，不得新增享受、故意、掌控、求饶等心理动机，不得调换行为主体',
         '',
         '自检：这些行念出来像不像你对他的了解？如果像聊天记录摘要，重写。',
         '',
@@ -108,7 +113,7 @@ export function rewritePrompt(opts: {
       role: 'user',
       content: [
         '这些是还没整理进印象里的事实：',
-        opts.facts.map((f) => `- [${f.type}] ${f.text}`).join('\n'),
+        opts.facts.map((f) => `- [${f.type}] ${f.text}${f.evidence ? `（证据：${f.evidence}）` : ''}`).join('\n'),
         '',
         '输出格式：{"lines":[{"type":"relation","text":"不超过30字的结论"}]}',
       ].join('\n'),

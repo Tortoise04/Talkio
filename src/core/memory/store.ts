@@ -279,7 +279,9 @@ export class MemoryStore {
   /** 单独标一条 missed（保底直发之后调，避免同一件事发第二遍） */
   markMissedOne(personId: PersonId, id: string): Fact | null {
     const list = this.facts(personId);
-    const f = list.find((x) => x.id === id && x.type === 'promise' && x.status === 'open');
+    const f = list.find(
+      (x) => x.id === id && x.type === 'promise' && (x.status === 'open' || x.status === 'spoken'),
+    );
     if (!f) return null;
     f.status = 'missed';
     this.#saveFacts(personId);
@@ -291,7 +293,7 @@ export class MemoryStore {
     const out: Fact[] = [];
     for (const personId of this.#cache.keys()) {
       for (const f of this.facts(personId)) {
-        if (f.type !== 'promise' || f.status !== 'open' || !f.dueAt) continue;
+        if (f.type !== 'promise' || (f.status !== 'open' && f.status !== 'spoken') || !f.dueAt) continue;
         if (now > f.dueAt + 2 * 3600_000) {
           f.status = 'missed';
           out.push(f);
