@@ -5,6 +5,11 @@
  * 规则：
  *   src/core/  不许 import adapter/ 下的任何东西（判定不认识 QQ）
  *   src/core/  不许 import node:fs      （判定不碰磁盘）
+ *   src/core/  代码里不许出现渠道字面量（'qq' / "feishu" / `wechat:` …）
+ *   Incoming  不许出现 number 字段（各家的 id 都是字符串，数值是 QQ 的形状）
+ *
+ * 白名单只有一处：`ChannelId` 的类型定义本身，那一行带 `@allow-channel-literal`。
+ * 其它地方想写渠道名，说明该由配置或适配器来回答。
  *
  * 扫不到文件算通过；有一处违规就退出码 1。
  */
@@ -50,6 +55,52 @@ for (const file of walk(CORE)) {
           const line = src.slice(0, m.index).split('\n').length;
           violations.push(`${rel}:${line}  import "${spec}"  —— ${rule.why}`);
         }
+      }
+    }
+  }
+}
+
+// ── 渠道字面量：core 只认 ChannelId，不该知道哪一家 ──────────────────────
+
+const CHANNEL_WORDS = ['qq', 'wechat', 'weixin', 'feishu', 'lark', 'telegram', 'discord', 'dingtalk'];
+const CHANNEL_RE = new RegExp(`['\"\`](${CHANNEL_WORDS.join('|')})\\b`, 'i');
+
+/** 把注释换成空格，保留行号 —— 注释里举例子是允许的 */
+function stripComments(src) {
+  const blank = (m) => m.replace(/[^\n]/g, ' ');
+  return src.replace(/\/\*[\s\S]*?\*\//g, blank).replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + blank(m.slice(p1.length)));
+}
+
+for (const file of walk(CORE)) {
+  const rel = path.relative(ROOT, file).replaceAll('\\', '/');
+  const lines = stripComments(fs.readFileSync(file, 'utf8')).split('\n');
+  const raw = fs.readFileSync(file, 'utf8').split('\n');
+  lines.forEach((line, i) => {
+    if (raw[i]?.includes('@allow-channel-literal')) return;
+    const m = CHANNEL_RE.exec(line);
+    if (m) violations.push(`${rel}:${i + 1}  代码里出现渠道字面量 ${m[1]} —— 渠道差异归配置或适配器`);
+  });
+}
+
+// ── 契约不许 number ──────────────────────────────────────────────────────
+
+const TYPES = path.join(CORE, 'types.ts');
+if (fs.existsSync(TYPES)) {
+  const text = stripComments(fs.readFileSync(TYPES, 'utf8'));
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => /export type Incoming\s*=/.test(l));
+  if (start >= 0) {
+    let depth = 0;
+    let opened = false;
+    for (let i = start; i < lines.length; i++) {
+      const l = lines[i];
+      depth += (l.match(/\{/g) ?? []).length - (l.match(/\}/g) ?? []).length;
+      if (l.includes('{')) opened = true;
+      if (opened && depth === 0) break;
+      const f = /^\s*([A-Za-z_]\w*)\??:\s*number\b/.exec(l);
+      // `ts` 例外：毫秒时间戳本来就是数字，跟哪一家无关
+      if (opened && f && f[1] !== 'ts') {
+        violations.push(`src/core/types.ts:${i + 1}  Incoming.${f[1]} 是 number —— 各家的 id 都是字符串`);
       }
     }
   }

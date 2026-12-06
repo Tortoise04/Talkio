@@ -10,7 +10,7 @@
  */
 
 /** 渠道标识：以后可以有 app / wechat / feishu */
-export type ChannelId = 'qq' | (string & {});
+export type ChannelId = 'qq' | (string & {}); // @allow-channel-literal 契约自己的类型定义
 
 /**
  * 内部稳定的人 id。

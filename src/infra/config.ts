@@ -106,6 +106,13 @@ export type Config = {
      * 帮你妈部署一只，拥有者是她，关系是 family，两不相干。
      */
     owner: string;
+    /**
+     * `owner` 里只写 id、不写渠道前缀时，这个 id 属于哪个渠道。
+     *
+     * 为什么放在配置而不是 core 里：core 不该知道"默认是 QQ" —— 那是部署者
+     * 的事。接了第二种渠道之后，把这里改成新渠道，owner 就可以直接写它的 id。
+     */
+    ownerChannel: string;
     private: {
       replyChance: number;
       maxPerMinute: number;
@@ -348,6 +355,7 @@ export const DEFAULTS: Config = {
     },
     names: [],
     owner: '',
+    ownerChannel: 'qq',
     private: {
       replyChance: 0.97,
       maxPerMinute: 12,

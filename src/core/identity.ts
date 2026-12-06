@@ -31,7 +31,7 @@ function idx(channel: ChannelId, externalId: string): string {
 export function resolveOwnerPersons(
   owner: string,
   resolver: { resolve(channel: ChannelId, externalId: string): PersonId },
-  defaultChannel: ChannelId = 'qq',
+  defaultChannel: ChannelId,
 ): Set<PersonId> {
   const set = new Set<PersonId>();
   for (const raw of String(owner ?? '').split(',')) {

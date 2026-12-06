@@ -198,7 +198,9 @@ export class Runtime {
       if (!ids.length) log.warn('没有配置拥有者（behavior.owner），也没有 tenant.json：所有指令都不会响应');
       return;
     }
-    const bootstrap = [...resolveOwnerPersons(this.#cfg.behavior.owner, this.#identities)];
+    const bootstrap = [
+      ...resolveOwnerPersons(this.#cfg.behavior.owner, this.#identities, this.#cfg.behavior.ownerChannel),
+    ];
     const { seeded, owners: list, empty } = owners.ensure(bootstrap);
     this.#ownerCache = undefined;
     if (seeded && list.length) log.ok(`主人名单已从配置种下：${list.join('、')}（之后以 tenant.json 为准）`);
@@ -209,7 +211,11 @@ export class Runtime {
     const configIds = this.#ownerIds();
     if (seeded === false && configIds.length) {
       const known = new Set(list);
-      const extra = configIds.filter((id) => !known.has(id) && !known.has(`qq:${id}`));
+      // 走同一条解析路径：config 里写的是 id 还是 `渠道:id`，都能落到 personId 上比
+      const extra = configIds.filter((id) => {
+        const persons = resolveOwnerPersons(id, this.#identities, this.#cfg.behavior.ownerChannel);
+        return ![...persons].some((p) => known.has(p));
+      });
       if (extra.length) log.warn(`config 里的 behavior.owner 还有 ${extra.join('、')}，但 tenant.json 里没有 —— 现在以 tenant.json 为准`);
     }
   }
@@ -1067,7 +1073,7 @@ export class Runtime {
     // tenant.json 是权威；没有这套存储时才退回 config 的引导值
     const set = this.#owners
       ? new Set<PersonId>(this.#owners.list())
-      : resolveOwnerPersons(this.#cfg.behavior.owner, this.#identities);
+      : resolveOwnerPersons(this.#cfg.behavior.owner, this.#identities, this.#cfg.behavior.ownerChannel);
     this.#ownerCache = set;
     return set;
   }
