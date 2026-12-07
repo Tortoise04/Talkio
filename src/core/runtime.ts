@@ -11,6 +11,7 @@
 import type { Config } from '../infra/config.ts';
 import { log } from '../infra/log.ts';
 import { Gate } from './gate.ts';
+import { SeenLog } from './dedupe.ts';
 import { gapDelay, readDelay, sleep, typingDelay } from './humanize.ts';
 import { resolveOwnerPersons } from './identity.ts';
 import type { IdentityResolver } from './identity.ts';
@@ -117,6 +118,8 @@ export class Runtime {
   #echo: string | null;
   #now: () => number;
   #rng: () => number;
+  /** 同一条消息的重投递只处理第一次（按 externalId+messageId 记，不按正文） */
+  #seen: SeenLog;
 
   #conversations?: Conversations;
   #archive?: ArchiveSink;
@@ -151,6 +154,7 @@ export class Runtime {
     this.#echo = opts.echo === undefined ? '（联通测试）' : opts.echo;
     this.#now = opts.now ?? (() => Date.now());
     this.#rng = opts.rng ?? Math.random;
+    this.#seen = new SeenLog(() => this.#now());
     this.#conversations = opts.conversations;
     this.#archive = opts.archive;
     this.#curator = opts.curator;
@@ -261,6 +265,12 @@ export class Runtime {
 
   #accept(ev: Incoming): void {
     if (!this.#running) return;
+    // 重投递：协议端补发，或客户端并存过第二条连接（client.ts 曾经允许重复 connect()），
+    // 同一条消息会被派发两三次。这里按消息 id 拦一道，落到归档/模型之前就停。
+    if (ev.messageId && this.#seen.seen(`${ev.externalId}:${ev.messageId}`)) {
+      log.think(`重投递，丢掉：${ev.name} ${ev.messageId}`);
+      return;
+    }
     // 身份解析：渠道 id → 内部的人。没绑定时就是 qq:<uin>
     ev.personId = this.#identities.resolve(ev.channel, ev.externalId);
 

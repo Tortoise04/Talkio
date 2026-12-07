@@ -31,6 +31,10 @@ export class OneBotClient {
   #retry = 0;
   #ready = false;
   #selfId = 0;
+  /** 退避重连的定时器。必须存句柄：手动点「启动」时得能把它清掉 */
+  #reconnectTimer: NodeJS.Timeout | null = null;
+  /** 每条连接一个号：号对不上的回调（旧连接）一律作废，既不派发也不再重连 */
+  #gen = 0;
 
   constructor(opts: ClientOptions) {
     this.#opts = opts;
@@ -45,7 +49,18 @@ export class OneBotClient {
   }
 
   connect(): void {
+    // 幂等：已经连着、或者正在连，就别再开第二条。
+    // 以前没有这层判断 —— 控制台点一次「启动」、再加上断线退避的定时器到点，
+    // 会并存三条连接，协议端把每条群消息往三条上都推一遍：一条消息回三次、归档记三份。
+    if (this.#ws && (this.#ws.readyState === WebSocket.CONNECTING || this.#ws.readyState === WebSocket.OPEN)) {
+      log.think('已经连着协议端，忽略重复 connect()');
+      return;
+    }
     this.#closed = false;
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+    }
     const url = this.#opts.token
       ? `${this.#opts.wsUrl}${this.#opts.wsUrl.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(this.#opts.token)}`
       : this.#opts.wsUrl;
@@ -58,8 +73,10 @@ export class OneBotClient {
       return;
     }
     this.#ws = ws;
+    const gen = ++this.#gen;
 
     ws.on('open', async () => {
+      if (gen !== this.#gen) return;
       this.#retry = 0;
       log.ok(`已连上协议端 ${url}`);
       try {
@@ -73,9 +90,14 @@ export class OneBotClient {
       }
     });
 
-    ws.on('message', (raw) => this.#onMessage(raw.toString()));
+    ws.on('message', (raw) => {
+      if (gen !== this.#gen) return;
+      this.#onMessage(raw.toString());
+    });
 
     ws.on('close', (code) => {
+      if (gen !== this.#gen) return;
+      if (this.#ws === ws) this.#ws = null;
       this.#ready = false;
       for (const [echo, p] of this.#pending) {
         clearTimeout(p.timer);
@@ -85,7 +107,10 @@ export class OneBotClient {
       if (this.#closed) return;
       const wait = Math.min(30_000, 1000 * 2 ** Math.min(this.#retry++, 5));
       log.warn(`协议端断开（code ${code}），${Math.round(wait / 1000)}s 后重连`);
-      setTimeout(() => this.connect(), wait);
+      this.#reconnectTimer = setTimeout(() => {
+        this.#reconnectTimer = null;
+        this.connect();
+      }, wait);
     });
 
     ws.on('error', (err) => {
@@ -97,6 +122,12 @@ export class OneBotClient {
 
   close(): void {
     this.#closed = true;
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+    }
+    // 让这条连接的回调全部作废：它既不该再派发消息，也不该再排重连
+    this.#gen++;
     this.#ws?.close();
   }
 
