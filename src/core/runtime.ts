@@ -876,7 +876,7 @@ export class Runtime {
     let stickerTag: string | null = null;
     let wantVoice = false;
     let chars = 0;
-    // 群聊语音（m01095）：只有主人点名要（voiceGate 的 must 分支）才在这一轮提示 [语音]；
+    // 群聊语音：只有主人点名要（voiceGate 的 must 分支）才在这一轮提示 [语音]；
     // 私聊不在这里提示，沿用原来的 must 自动合成路径，行为不变。
     const voiceMust =
       chat.kind === 'group' && this.#voice

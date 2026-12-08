@@ -109,11 +109,6 @@ export function atTargets(e: MessageEvent, selfId: number): string[] {
   return out;
 }
 
-/** 消息 @ 了别人（不是我，也不是 @全体） */
-export function hasAtOthers(e: MessageEvent, selfId: number): boolean {
-  return atTargets(e, selfId).length > 0;
-}
-
 export function replyToId(e: MessageEvent): string | null {
   const hit = segments(e).find((s) => s.type === 'reply');
   return hit ? String((hit.data as { id?: string }).id ?? '') : null;
