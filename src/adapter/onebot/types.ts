@@ -59,15 +59,18 @@ export function segments(e: MessageEvent): MessageSegment[] {
   return typeof e.message === 'string' ? [{ type: 'text', data: { text: e.message } }] : e.message;
 }
 
-/** 把消息拍平成给人看的文本，@ 用 @昵称 表示，图片用 [图片] */
-export function toPlainText(e: MessageEvent): string {
+/**
+ * 把消息拍平成给人看的文本，@ 用 @昵称 表示，图片用 [图片]。
+ * 协议端给的 at 段通常只有 QQ 号，nameOf 用来把号换成群名片；查不到就退回 @QQ。
+ */
+export function toPlainText(e: MessageEvent, nameOf?: (qq: string) => string | undefined): string {
   const parts: string[] = [];
   for (const seg of segments(e)) {
     if (seg.type === 'text') {
       parts.push(String((seg.data as { text?: string }).text ?? ''));
     } else if (seg.type === 'at') {
       const qq = String((seg.data as { qq?: string }).qq ?? '');
-      const name = (seg.data as { name?: string }).name;
+      const name = (seg.data as { name?: string }).name || nameOf?.(qq);
       parts.push(qq === 'all' ? '@全体成员' : `@${name || qq}`);
     } else if (seg.type === 'face') {
       parts.push('[表情]');
@@ -92,6 +95,23 @@ export function hasAtMe(e: MessageEvent, selfId: number): boolean {
   return segments(e).some(
     (s) => s.type === 'at' && String((s.data as { qq?: string }).qq) === String(selfId),
   );
+}
+
+/** 这条消息 @ 了谁（去掉 @全体 和我自己）。用来判断"是不是在叫别人" */
+export function atTargets(e: MessageEvent, selfId: number): string[] {
+  const out: string[] = [];
+  for (const s of segments(e)) {
+    if (s.type !== 'at') continue;
+    const qq = String((s.data as { qq?: string }).qq ?? '');
+    if (!qq || qq === 'all' || qq === String(selfId)) continue;
+    out.push(qq);
+  }
+  return out;
+}
+
+/** 消息 @ 了别人（不是我，也不是 @全体） */
+export function hasAtOthers(e: MessageEvent, selfId: number): boolean {
+  return atTargets(e, selfId).length > 0;
 }
 
 export function replyToId(e: MessageEvent): string | null {

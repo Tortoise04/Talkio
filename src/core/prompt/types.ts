@@ -50,7 +50,11 @@ export type ChatView = {
 export type PromptTrigger = {
   name: string;
   text: string;
+  /** 当前或近期本人明确否认，用来撤回上一轮错误归因。 */
+  correction?: string;
   atMe: boolean;
+  /** 这条消息 @ 了别人（不是我）。用来提醒模型别把别人的话当成问自己 */
+  atOthers?: boolean;
   mentionedName: boolean;
   answeredMe: boolean;
   burst: number;

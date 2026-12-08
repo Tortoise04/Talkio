@@ -55,6 +55,8 @@ const stub = (reply, onCall) => {
   const replies = Array.isArray(reply) ? [...reply] : [reply];
   return {
     chat: async (req) => {
+      const isReview = String(req.messages[0]?.content ?? '').includes('【回复真实性复核】');
+      if (isReview) return { text: '{"ok":true}', finishReason: 'stop' };
       seenPrompt = JSON.stringify(req.messages);
       onCall?.(req);
       const text = replies.length > 1 ? replies.shift() : replies[0];

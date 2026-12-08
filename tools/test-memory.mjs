@@ -1,5 +1,5 @@
 /**
- * 记忆系统的七条断言（M4b 验收）。
+ * 记忆系统核心回归断言。
  *
  * 这不是"测实现"，是把设计里那几条硬规矩钉死：
  *   1. 群里别人聊天，一条记忆都不许带（facts/promises 必须为 0）
@@ -7,7 +7,7 @@
  *   3. 被@ 时 facts ≤3 且总字符 ≤ 硬预算
  *   4. 画像每类不超配额（identity 2 / relation 2 / preference 3），event 不进画像
  *   5. L1 里不许出现转述式事实（"X对Y说…"）—— 那是日志不是记忆
- *   6. 承诺被注入且我说到了 → open→spoken（再说一轮才算 done）
+ *   6. 历史 spoken 仍是待履行；回复里碰巧提到承诺也不能自动完成
  *   7. 段内为空 → 整段不输出标题（空段名会诱导模型照标题编）
  */
 
@@ -20,6 +20,7 @@ import { buildMessages } from '../src/core/prompt/build.ts';
 import { parseWhen, humanWhen } from '../src/core/when.ts';
 import { runCommand } from '../src/core/commands.ts';
 import { Extractor } from '../src/core/memory/extract.ts';
+import { Curator } from '../src/core/memory/curator.ts';
 import { rewritePrompt } from '../src/core/memory/prompts.ts';
 
 class MapStore {
@@ -215,7 +216,7 @@ const sceneOf = (role, terms = ['快递']) =>
 // ── 10. 记忆真的进了 prompt，且空时不出现记忆段标题 ──
 {
   const store = fresh();
-  const r = recall({ store, personId: P, scene: sceneOf('at'), query: { key: 'g:2', personId: P, text: '', role: 'at', now: NOW } });
+  const r = recall({ store, personId: P, scene: sceneOf('at'), query: { key: 'g:2', personId: P, text: '我是谁', role: 'at', now: NOW } });
   const base = {
     persona: '你是鱼。',
     chat: { key: 'g:2', kind: 'group', id: '2', name: '测试群' },
@@ -223,7 +224,7 @@ const sceneOf = (role, terms = ['快递']) =>
     selfName: '鱼',
     now: new Date(NOW),
     isNight: false,
-    trigger: { name: '小李', text: '在吗', atMe: true, mentionedName: false, answeredMe: false, burst: 1 },
+    trigger: { name: '小李', text: '我是谁', atMe: true, mentionedName: false, answeredMe: false, burst: 1 },
   };
   const withMem = buildMessages({ ...base, memory: r })[0].content;
   check('10a 有画像时 prompt 含记忆段', String(withMem).includes('【他是谁】'));
@@ -387,6 +388,73 @@ const sceneOf = (role, terms = ['快递']) =>
     facts: [{ id: 'f1', personId: P, type: 'preference', text: '喜欢冰美式', confidence: 'high', ts: NOW, evidence: '我喜欢冰美式' }],
   });
   check('16f 收敛提示带原始证据', prompt.some((m) => m.content.includes('证据：我喜欢冰美式')));
+}
+
+// ── 17 画像相关性：纯@和别人的旧话题不能把习惯塞给当前说话人 ──
+{
+  const store = new MemoryStore({ store: new MapStore(), now: () => NOW });
+  store.saveProfile(P, [
+    { type: 'identity', text: '在校学生，常熬夜缺觉' },
+    { type: 'preference', text: '喜欢冰美式' },
+  ]);
+  store.addFacts(P, [
+    { type: 'event', text: '上次说过熬夜，昨晚只睡6小时', confidence: 'mid', ts: NOW - 10000, expiresAt: NOW + 10000 },
+    { type: 'event', text: '已设置几个站点管理员', confidence: 'mid', ts: NOW - 9000, expiresAt: NOW + 10000 },
+  ]);
+  const scene = buildScene({
+    key: 'g:9', role: 'at', now: NOW,
+    messages: [
+      { role: 'them', name: '别人', text: '我熬夜了', ts: NOW - 2000 },
+      { role: 'them', name: '别人', text: '熬夜真难受', ts: NOW - 1000 },
+    ],
+  });
+  const run = (text) => recall({ store, personId: P, scene, query: { key: 'g:9', personId: P, text, role: 'at', now: NOW } });
+  check('17a 纯@不带画像', run('@鱼').profile.length === 0);
+  check('17b 早上好不带旧熬夜画像', run('早上好').profile.length === 0);
+  check('17c 当前问熬夜才带相关行', run('我熬夜吗').profile.map((l) => l.text).join('|') === '在校学生，常熬夜缺觉');
+  check('17d 明确问我是谁才带完整画像', run('我是谁').profile.length === 2);
+  check('17e 纯@也不按别人的话题捞旧事实', run('@鱼').facts.length === 0);
+  check('17f 早上好不捞旧熬夜事实', run('早上好').facts.length === 0);
+  check('17g 当前明确问熬夜才捞相关事实', run('我熬夜吗').facts.length === 1);
+  const sleep = run('我一天睡几个小时');
+  check('17h 问题量词“几个”不捞无关管理员事实', sleep.facts.length === 1 && sleep.facts[0].text.includes('6小时'));
+}
+
+// ── 18 只有和鱼的直接互动才产生长期记忆；旁观仍更新短期场景 ──
+{
+  const runRounds = async (roles) => {
+    const store = new MemoryStore({ store: new MapStore(), now: () => NOW });
+    const promises = new PromiseBook(store, () => NOW);
+    let llmCalls = 0;
+    const curator = new Curator({
+      store, promises, selfName: '鱼', now: () => NOW,
+      llm: { chat: async () => { llmCalls++; return { text: '{"facts":[]}', finishReason: 'stop' }; } },
+    });
+    let out;
+    for (const [i, role] of roles.entries()) {
+      out = curator.afterTurn({
+        key: 'g:9', personId: P, personName: '小李', role, isOwner: true,
+        text: i === 0 ? '提醒我明天拿快递' : '随便聊聊',
+        messages: [{ role: 'them', name: '小李', text: '随便聊聊', ts: NOW }],
+      });
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    return { store, promises, llmCalls, out };
+  };
+
+  const bystander = await runRounds(Array(4).fill('bystander'));
+  check('18a 旁观聊天不触发模型抽取', bystander.llmCalls === 0, `调用 ${bystander.llmCalls} 次`);
+  check('18b 旁观聊天不写提醒或事实', bystander.promises.openOnes(P).length === 0 && bystander.store.facts(P).length === 0);
+  check('18c 旁观仍保留短期场景', Boolean(bystander.out.scene));
+
+  const mixed = await runRounds(['bystander', 'bystander', 'bystander', 'at']);
+  check('18d 旁观轮次不累计进直接互动', mixed.llmCalls === 0, `调用 ${mixed.llmCalls} 次`);
+
+  for (const role of ['at', 'replied', 'named']) {
+    const direct = await runRounds(Array(4).fill(role));
+    check(`18e ${role} 满4轮才抽取一次`, direct.llmCalls === 1, `调用 ${direct.llmCalls} 次`);
+    check(`18f ${role} 允许主人直接立提醒`, direct.promises.openOnes(P).length === 1);
+  }
 }
 
 console.log(failed ? `\n${failed} 项未通过` : '\n全部通过：召回按姿态、空段不诱导、承诺有生命周期');

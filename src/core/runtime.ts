@@ -24,6 +24,7 @@ import type { Curator } from './memory/curator.ts';
 import type { MemoryStore } from './memory/store.ts';
 import type { PromiseBook } from './memory/promise.ts';
 import type { Replier } from './replier.ts';
+import { mergeBatch } from './batch.ts';
 import { Proactive, inQuietHours } from './proactive.ts';
 import { isCommand, runCommand } from './commands.ts';
 import { parseStoryRequest } from './story.ts';
@@ -360,25 +361,10 @@ export class Runtime {
     const win = this.#conversations?.window(key) ?? [];
     const history = historyBefore(win, batch);
 
-    const distinctNames = new Set(batch.map((b) => b.name));
-    const multiSpeaker = chat.kind === 'group' && batch.length > 1 && distinctNames.size > 1;
-    const structuredText = multiSpeaker
-      ? batch
-          .map((b) => `${b.name}：${b.text}${b.atMe ? '（@你）' : b.answeredMe ? '（回复你）' : ''}`)
-          .join('\n')
-      : undefined;
-
+    const mergedBatch = mergeBatch(batch);
+    const { structuredText, multiSpeaker } = mergedBatch;
+    const merged = mergedBatch.ev;
     const ownerHere = batch.some((b) => this.#isOwner(b));
-
-    const merged: Incoming = {
-      ...last,
-      text: batch.map((b) => b.text).join('\n'),
-      atMe: batch.some((b) => b.atMe),
-      mentionedName: batch.some((b) => b.mentionedName),
-      answeredMe: batch.some((b) => b.answeredMe),
-      images: batch.flatMap((b) => b.images),
-      hasSticker: batch.some((b) => b.hasSticker),
-    };
 
     const isNight = this.#isNight();
     const decision = this.#gate.decide({
@@ -398,7 +384,7 @@ export class Runtime {
     this.#remember(merged, chat, decision.reply);
 
     if (!decision.reply) return;
-    if (structuredText) log.think(`多人合批：${structuredText.split('\n').length} 条`);
+    if (multiSpeaker && structuredText) log.think(`多人合批：${structuredText.split('\n').length} 条`);
     if (ownerHere) log.think('这一批里有拥有者（有权限的人）在说话');
 
     // 群聊里偶尔只用表情回应：没点我、也不是回我，就点个表情走人。
@@ -423,13 +409,13 @@ export class Runtime {
     }
 
     // 引用回复要引的是"真正 @ 我 / 回我"的那条，不是批次最后一条
-    const atMeMsg = batch.find((b) => b.atMe || b.answeredMe);
-    void this.#say(merged, chat, { structuredText, burst: batch.length, quoteId: atMeMsg?.messageId, history });
+    const atMeMsg = batch.findLast((b) => b.atMe || b.answeredMe);
+    void this.#say(merged, chat, { structuredText, burst: batch.length, quoteId: atMeMsg?.messageId, history, ownerHere });
   }
 
   /**
-   * 喂记忆。A 通道当场写完；B/C 通道异步跑，不阻塞回复。
-   * role 决定召回能捞几类 —— 群里别人聊天是 bystander，一条事实都不带。
+   * 喂记忆。只有 at/replied/named 写长期记忆；B/C 通道异步跑。
+   * 群里别人聊天是 bystander，只更新短期场景，不写事实、提醒或画像。
    */
   #remember(ev: Incoming, chat: ChatState, replied: boolean): void {
     if (!this.#curator) return;
@@ -874,7 +860,7 @@ export class Runtime {
   async #say(
     ev: Incoming,
     chat: ChatState,
-    extra: { structuredText?: string; burst: number; quoteId?: string; history?: StoredMsg[] },
+    extra: { structuredText?: string; burst: number; quoteId?: string; history?: StoredMsg[]; ownerHere?: boolean },
   ): Promise<void> {
     if (!this.#replier) {
       await this.#echoOut(ev, chat);
@@ -890,6 +876,12 @@ export class Runtime {
     let stickerTag: string | null = null;
     let wantVoice = false;
     let chars = 0;
+    // 群聊语音（m01095）：只有主人点名要（voiceGate 的 must 分支）才在这一轮提示 [语音]；
+    // 私聊不在这里提示，沿用原来的 must 自动合成路径，行为不变。
+    const voiceMust =
+      chat.kind === 'group' && this.#voice
+        ? this.#voice.must(ev.text, { kind: chat.kind, isOwner: this.#isOwner(ev) })
+        : false;
     try {
       const res = await this.#replier.compose({
         ev,
@@ -898,11 +890,12 @@ export class Runtime {
         // 本轮这批由 #process 传进来（快照在记录之前取）；没有就直接读窗口
         history: extra.history ?? (this.#conversations?.window(ev.key) ?? []),
         isOwner: this.#isOwner(ev),
-        ownerHere: this.#isOwner(ev),
+        ownerHere: extra.ownerHere ?? this.#isOwner(ev),
         selfName: this.#selfName(ev),
         isNight: this.#isNight(),
         structuredText: extra.structuredText,
         burst: extra.burst,
+        voiceMust,
       });
       text = res.text;
       bubbles = res.bubbles;
@@ -929,7 +922,12 @@ export class Runtime {
     // （太短的一句听着像被吞了半句，所以挑长的念）
     let voiceFile: string | null = null;
     if (this.#voice && bubbles.length) {
-      const requested = wantVoice || this.#voice.must(ev.text, { kind: chat.kind, isOwner: this.#isOwner(ev) });
+      // 群聊只走「主人点名」这一条（voiceMust 已按 voiceGate 算过，见 #say 开头）；
+      // 模型自己在群里写 [语音] 不算触发。私聊保持原逻辑：模型想发，或点名要。
+      const requested =
+        chat.kind === 'group'
+          ? voiceMust
+          : wantVoice || this.#voice.must(ev.text, { kind: chat.kind, isOwner: this.#isOwner(ev) });
       if (requested) {
         let pick = 0;
         for (let i = 1; i < bubbles.length; i++) if (bubbles[i]!.length > bubbles[pick]!.length) pick = i;

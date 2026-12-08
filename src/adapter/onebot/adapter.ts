@@ -15,6 +15,9 @@ import { toIncoming } from './inbound.ts';
 import { targetToId, toSegments } from './outbound.ts';
 import { isMessageEvent } from './types.ts';
 
+/** 群名片缓存有效期：一小时后重查，改名片/退群最多晚一小时反映 */
+const MEMBER_TTL_MS = 60 * 60_000;
+
 export type AdapterOptions = {
   wsUrl: string;
   token?: string;
@@ -42,6 +45,9 @@ export class OneBotAdapter implements InboundPort, OutboundPort {
   /** 群号 → 群名。群消息事件里没有群名，得问 get_group_list */
   #groupNames = new Map<number, string>();
   #groupFetchAt = 0;
+  /** `群号:QQ` → 群名片/昵称 + 拉取时间。@ 段只有号，得自己查一次 */
+  #memberNames = new Map<string, { name: string; at: number }>();
+  #memberFetching = new Set<string>();
 
   constructor(opts: AdapterOptions) {
     this.#selfNames = opts.selfNames;
@@ -69,6 +75,8 @@ export class OneBotAdapter implements InboundPort, OutboundPort {
             if (!name) this.#maybeRefreshGroups();
             return name;
           },
+          memberName: (groupId, qq) => this.memberName(groupId, qq),
+          fetchMemberName: (groupId, qq) => this.#fetchMemberName(groupId, qq),
         });
         if (!incoming) return;
         this.#onMessage?.(incoming);
@@ -95,6 +103,34 @@ export class OneBotAdapter implements InboundPort, OutboundPort {
   #maybeRefreshGroups(): void {
     if (Date.now() - this.#groupFetchAt < 60_000) return;
     void this.refreshGroupNames();
+  }
+
+  /** 群号 + QQ → 群名片/昵称。没查过/过期返回 undefined，由入站先显示 @QQ */
+  memberName(groupId: number, qq: string): string | undefined {
+    const hit = this.#memberNames.get(`${groupId}:${qq}`);
+    if (!hit) return undefined;
+    if (Date.now() - hit.at > MEMBER_TTL_MS) {
+      this.#memberNames.delete(`${groupId}:${qq}`);
+      return undefined;
+    }
+    return hit.name;
+  }
+
+  /** 后台补拉一次群名片；同一个号并发只查一次，失败就等下次消息再补 */
+  #fetchMemberName(groupId: number, qq: string): void {
+    const key = `${groupId}:${qq}`;
+    if (this.#memberNames.has(key) || this.#memberFetching.has(key)) return;
+    this.#memberFetching.add(key);
+    void this.#client
+      .getGroupMemberInfo(groupId, qq)
+      .then((info) => {
+        const name = String(info?.card ?? '').trim() || String(info?.nickname ?? '').trim();
+        if (name) this.#memberNames.set(key, { name, at: Date.now() });
+      })
+      .catch(() => {
+        /* 查不到就退回 @QQ，不影响这条消息 */
+      })
+      .finally(() => this.#memberFetching.delete(key));
   }
 
   /** 给控制台/脚本用（登录信息、好友列表等） */

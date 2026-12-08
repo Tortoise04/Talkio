@@ -23,6 +23,10 @@ import { buildMessages } from './prompt/build.ts';
 import { stripThink } from '../infra/llm.ts';
 import { casualize, cleanText, splitBubbles, thinkSplit } from './humanize.ts';
 import { storyRules } from './story.ts';
+import {
+  groundingFallback, localGroundingProblem, needsModelReview, recentCorrection, reviewGrounding,
+} from './grounding.ts';
+import type { GroundingContext } from './grounding.ts';
 
 export type ReplyRole = RecallRole;
 
@@ -73,6 +77,8 @@ export type ComposeInput = {
   idleMinutes?: number;
   /** 强制姿态：主动开口时必须传 proactive，否则 roleOf 会当成本人回话 */
   forceRole?: ReplyRole;
+  /** 群聊里主人点名要语音：这一轮必须在回复里写 [语音] */
+  voiceMust?: boolean;
 };
 
 export type ComposeResult = {
@@ -188,14 +194,19 @@ export class Replier {
     if (!this.#addressedToMe(input)) return undefined;
     const saidText = Boolean(input.ev.text && input.ev.text !== '[图片]' && input.ev.text !== '[表情包]');
     if (!this.#vision) return { count: refs.length, stickers: 0, photos: refs.length, dataUrls: [], caption: null };
-    const read = await this.#vision.describe(refs, { saidText });
-    return {
-      count: read.count,
-      stickers: read.stickers,
-      photos: read.photos,
-      dataUrls: [],
-      caption: read.caption,
-    };
+    try {
+      const read = await this.#vision.describe(refs, { saidText });
+      return {
+        count: read.count,
+        stickers: read.stickers,
+        photos: read.photos,
+        dataUrls: [],
+        caption: read.caption,
+      };
+    } catch {
+      this.#note?.('图片识别失败，本轮按没看处理', 'warn');
+      return { count: refs.length, stickers: 0, photos: refs.length, dataUrls: [], caption: null };
+    }
   }
 
   /**
@@ -263,6 +274,14 @@ export class Replier {
     // 注意：**落盘**（capture）不在这里 —— 它必须在"收到消息"时做，
     // 因为「把这个存成表情」常常发生在这条消息压根不用回的时候。
     const images = await this.#readImages(input);
+    const grounding: GroundingContext = {
+      current: input.ev,
+      history: input.history,
+      structuredText: input.structuredText,
+      memory: renderMemory(memory).join('\n'),
+      image: images ?? {},
+    };
+    const correction = recentCorrection(grounding, input.ev.ts || now);
 
     const messages = buildMessages({
       persona: this.#persona(),
@@ -276,12 +295,15 @@ export class Replier {
       relationship: this.#cfg.relationship,
       memory,
       stickerTags: this.#stickerTags?.(),
+      voiceMust: input.voiceMust,
       images,
       justSavedTag: this.#recentSaved(input.ev.key),
       trigger: {
         name: input.ev.name,
         text: input.ev.text,
+        correction,
         atMe: Boolean(input.ev.atMe),
+        atOthers: Boolean(input.ev.atOthers),
         mentionedName: Boolean(input.ev.mentionedName),
         answeredMe: Boolean(input.ev.answeredMe),
         burst: input.burst,
@@ -293,6 +315,7 @@ export class Replier {
     });
 
     let text = '';
+    let reviewUsed = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await this.#llm.chat({
         messages,
@@ -303,21 +326,41 @@ export class Replier {
       const raw = stripThink(res.text);
       const cleaned = stripEmptyActionClaims(raw);
       if (cleaned.blocked) this.#note?.(`拦截 ${cleaned.blocked} 条无内容动作声明`, 'warn');
-      if (!cleaned.blocked || hasVisibleContent(cleaned.text)) {
-        text = cleaned.text;
+      if (cleaned.blocked && !hasVisibleContent(cleaned.text)) {
+        if (attempt === 0) {
+          messages.push(
+            { role: 'assistant', content: raw },
+            { role: 'user', content: '你刚才只说了进度或完成，没有交付内容。现在直接给出正文或回答；不要再声称正在做、已经做完、已经贴出或已经发送。做不到就只输出 [SKIP]。' },
+          );
+          continue;
+        }
+        text = '这次没弄出来';
+        break;
+      }
+
+      text = cleaned.text;
+      let problem = localGroundingProblem(grounding, text);
+      if (!problem && !reviewUsed && needsModelReview(grounding, text, correction)) {
+        reviewUsed = true;
+        problem = await reviewGrounding(this.#llm, grounding, text, correction);
+      }
+      if (!problem) break;
+      this.#note?.(`真实性拦截 ${problem.code}：${problem.reason}`, 'warn');
+      if (problem.code === 'review_failed') {
+        text = grounding.current.images.length > 0 && !grounding.image.caption
+          ? '我没看'
+          : groundingFallback(problem.code);
         break;
       }
       if (attempt === 0) {
         messages.push(
           { role: 'assistant', content: raw },
-          {
-            role: 'user',
-            content: '你刚才只说了进度或完成，没有交付内容。现在直接给出正文或回答；不要再声称正在做、已经做完、已经贴出或已经发送。做不到就只输出 [SKIP]。',
-          },
+          { role: 'user', content: `刚才的回复有事实错误：${problem.reason}。只根据当前说话人的原话、实际图片识别结果和近期纠正重答；不知道或没看就直说，别猜测。` },
         );
-      } else {
-        text = '这次没弄出来';
+        text = '';
+        continue;
       }
+      text = groundingFallback(problem.code);
     }
     if (SKIP_RE.test(text)) {
       return { text: null, bubbles: [], stickerTag: null, wantVoice: false, memoryChars: memory.chars, role, memory };

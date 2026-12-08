@@ -4,9 +4,9 @@
  * 这张表就是"降噪"的全部 —— 不是把 40 条全塞进去，而是按**姿态**决定能捞几类：
  *
  *   role       profile  facts        promises      taboos
- *   at（被@）   全部    命中话题≤3    待履行         全部
- *   replied    全部    ≤3           待履行         全部
- *   named      全部    ≤2           待履行         全部
+ *   at（被@）   当前相关≤8  命中当前原话≤3  待履行       全部
+ *   replied    当前相关≤8  命中当前原话≤3  待履行       全部
+ *   named      当前相关≤8  命中当前原话≤2  待履行       全部
  *   bystander  ≤4      **0**        **0**         全部
  *   proactive  ≤3(仅身份/关系) **0**  仅临近到点      全部
  *
@@ -38,6 +38,18 @@ function related(text: string, terms: string[]): boolean {
   return terms.some((term) => t.includes(term));
 }
 
+function queryTerms(text: string): string[] {
+  const compact = text.replace(/@[^\s]+/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+  if (compact.length < 2) return [];
+  const stop = new Set(['我们', '你们', '自己', '现在', '今天', '什么', '怎么', '一下', '一个', '这个', '那个', '就是', '还是', '因为', '所以', '知道', '没有', '真的', '几个', '多少', '多久', '一天']);
+  const terms: string[] = [];
+  for (let i = 0; i < compact.length - 1; i++) {
+    const term = compact.slice(i, i + 2);
+    if (!stop.has(term) && !terms.includes(term)) terms.push(term);
+  }
+  return terms.slice(0, 16);
+}
+
 function byType(list: ProfileLine[], types: ProfileLine['type'][]): ProfileLine[] {
   return list.filter((l) => types.includes(l.type));
 }
@@ -61,17 +73,24 @@ export function recall(opts: RecallOptions): RecallResult {
 
   const alive = store.alive(personId, now);
   const profileAll = store.profile(personId).lines;
+  const currentTerms = queryTerms(query.text);
   const picked: RecallResult['picked'] = [];
 
   // ── taboo：任何姿态都带（安全相关，不占配额、不限条数）──
   const taboos = alive.filter((f) => f.type === 'taboo');
   for (const t of taboos) picked.push({ id: t.id, type: 'taboo', why: 'taboo 全带' });
 
-  // ── profile：按角色限量 ──
+  // ── profile：主动/旁观保留原限额；直接消息只带当前问题真正相关的行 ──
   let profile: ProfileLine[];
   if (role === 'proactive') profile = byType(profileAll, ['identity', 'relation']).slice(0, 3);
   else if (role === 'bystander') profile = profileAll.slice(0, 4);
-  else profile = profileAll.slice(0, 8);
+  else if (/我是谁|你认识我|我是什么样|我的画像|你记得我|你对我.*印象/.test(query.text)) {
+    profile = profileAll.slice(0, 8);
+  } else if (/^@[^\s]+\s*$/.test(query.text.trim())) {
+    profile = [];
+  } else {
+    profile = profileAll.filter((line) => related(line.text, currentTerms)).slice(0, 8);
+  }
   if (profile.length) picked.push({ id: 'profile', type: 'identity', why: `profile ${profile.length} 行` });
 
   // ── facts：被叫到才捞，且必须和眼下话题有关 ──
@@ -80,10 +99,10 @@ export function recall(opts: RecallOptions): RecallResult {
   if (factCap > 0) {
     facts = alive
       .filter((f) => f.type !== 'taboo' && f.type !== 'promise')
-      .filter((f) => related(f.text, scene.topicTerms))
+      .filter((f) => related(f.text, currentTerms))
       .sort((a, b) => rankFact(b) - rankFact(a))
       .slice(0, factCap);
-    for (const f of facts) picked.push({ id: f.id, type: f.type, why: `命中 ${scene.topicTerms.join('/')}` });
+    for (const f of facts) picked.push({ id: f.id, type: f.type, why: `命中当前原话 ${currentTerms.join('/')}` });
   }
 
   // ── promise：待履行的才带；主动开口只带临到点的 ──
@@ -156,7 +175,7 @@ export function renderMemory(r: RecallResult): string[] {
   }
   if (r.facts.length) {
     out.push('【另外记着的】');
-    for (const f of r.facts) out.push(`- ${f.text}`);
+    for (const f of r.facts) out.push(`- ${f.text}${f.evidence ? `（原话：${f.evidence}）` : ''}`);
   }
   if (r.promises.length) {
     out.push('【答应过的事】');

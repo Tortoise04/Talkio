@@ -62,27 +62,32 @@ export const CASES = [
   {
     name: '群·@我',
     event: g([at(SELF_ID, SELF_NAME), t('有人吗')]),
-    expect: { key: 'g:20001', text: '@阿七有人吗', atMe: true },
+    expect: { key: 'g:20001', text: '@阿七有人吗', atMe: true, atOthers: false },
   },
   {
     name: '群·@全体',
     event: g([at('all', '全体成员'), t('开会')]),
-    expect: { text: '@全体成员开会', atMe: false },
+    expect: { text: '@全体成员开会', atMe: false, atOthers: false },
   },
   {
     name: '群·@别人',
     event: g([at(99999, '张三'), t('你好')]),
-    expect: { text: '@张三你好', atMe: false },
+    expect: { text: '@张三你好', atMe: false, atOthers: true },
+  },
+  {
+    name: '群·@别人（at 段没有 name，靠群名片补）',
+    event: g([at(99999), t('你好')]),
+    expect: { text: '@张三你好', atMe: false, atOthers: true },
   },
   {
     name: '群·@我和别人',
     event: g([at(SELF_ID, SELF_NAME), at(88888, '李四'), t('来')]),
-    expect: { atMe: true },
+    expect: { atMe: true, atOthers: true },
   },
   {
     name: '群·回复我的消息',
     event: g([reply(555), t('这啥')]),
-    expect: { answeredMe: true, text: '这啥', atMe: false },
+    expect: { answeredMe: true, text: '这啥', atMe: false, atOthers: false },
   },
   {
     name: '群·回复别人的消息',
@@ -92,12 +97,12 @@ export const CASES = [
   {
     name: '群·叫到名字（没@）',
     event: g([t('阿七你在吗')]),
-    expect: { mentionedName: true, atMe: false },
+    expect: { mentionedName: true, atMe: false, atOthers: false },
   },
   {
     name: '群·叫的是另一个名字',
     event: g([t('鱼鱼出来')]),
-    expect: { mentionedName: true, atMe: false },
+    expect: { mentionedName: true, atMe: false, atOthers: false },
   },
   {
     name: '群·只发图片',

@@ -262,4 +262,20 @@ export class OneBotClient {
       return [];
     }
   }
+
+  /** 群成员名片/昵称：@ 段里只有 QQ 号，靠它把号换成名字 */
+  async getGroupMemberInfo(
+    groupId: number | string,
+    userId: number | string,
+  ): Promise<{ card?: string; nickname?: string } | null> {
+    try {
+      return await this.call<{ card?: string; nickname?: string }>(
+        'get_group_member_info',
+        { group_id: Number(groupId), user_id: Number(userId), no_cache: false },
+        8000,
+      );
+    } catch {
+      return null;
+    }
+  }
 }

@@ -60,6 +60,9 @@ export class Gate {
       if (cfg.allow.friends !== 'all' && !cfg.allow.friends.includes(chat.id)) return no('不在允许的私聊列表');
     } else {
       if (cfg.allow.groups !== 'all' && !cfg.allow.groups.includes(chat.id)) return no('不在允许的群列表');
+      // 这条 @ 的是别人：是在叫别人，不是在叫我。别拿别人的话当问自己。
+      // 放在随机略过之前，免得一半概率先记成「群里没点到你」，日志看不出真正原因。
+      if (msg.atOthers && !msg.atMe && !msg.answeredMe && !msg.mentionedName) return no('群里在@别人');
       if (!msg.atMe && !msg.mentionedName && !msg.answeredMe && this.#rng() < 0.6) {
         // 群里大部分消息本来就该略过，先随机筛掉，省一次判断
         return no('群里没点到你');

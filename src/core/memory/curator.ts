@@ -1,9 +1,11 @@
 /**
  * 记忆管家：把三通道串起来，对外只有一个 `afterTurn`。
  *
- *   A 规则写入 —— 每轮都跑（taboo / promise / scene），零成本
- *   B 增量抽取 —— 攒够 interactionRounds 轮才跑一次，产出进 L1
+ *   A 规则写入 —— 直接互动才写 taboo / promise；scene 每轮更新，零成本
+ *   B 增量抽取 —— 直接互动攒够 interactionRounds 轮才跑一次，产出进 L1
  *   C 收敛重写 —— B 之后按条件跑，产出覆盖 L2
+ *
+ * 旁观和主动开口不产生长期记忆，只更新内存里的短期场景。
  *
  * B 和 C 都是**异步不阻塞回复**：这一段慢，宁可晚一点记住，也别让回复卡住。
  */
@@ -105,19 +107,23 @@ export class Curator {
       .dueSoon(input.personId)
       .map((f) => ({ text: f.text, ts: f.dueAt ?? now }));
 
+    const direct = input.role === 'at' || input.role === 'replied' || input.role === 'named';
     const out = this.#observer.observe({
       key: input.key,
       personId: input.personId,
       text: input.text,
       messages: input.messages,
       role: input.role,
-      isOwner: input.isOwner,
+      // 非直接互动只更新 scene；屏蔽规则写入，旁观不能立禁忌或提醒。
+      isOwner: direct && input.isOwner,
       now,
       knownNames: input.knownNames,
       isNight: input.isNight,
       isWeekend: input.isWeekend,
       pendingTasks: pending,
     });
+
+    if (!direct) return out;
 
     const rounds = (this.#rounds.get(input.personId) ?? 0) + 1;
     this.#rounds.set(input.personId, rounds);

@@ -65,6 +65,8 @@ export type Incoming = {
   chatName?: string;
   text: string;
   atMe: boolean;
+  /** 这条消息 @ 了除我以外的人（@全体不算）。用来判断"不是在叫我" */
+  atOthers?: boolean;
   mentionedName: boolean;
   answeredMe: boolean;
   ts: number;

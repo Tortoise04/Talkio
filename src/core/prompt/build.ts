@@ -92,6 +92,7 @@ function relationshipSegment(input: PromptInput): string[] {
 
 function situation(input: PromptInput): string {
   const { now, isNight, chat, trigger } = input;
+  const currentText = trigger.text ?? '';
   const lines = [
     `现在是 ${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${WEEK[now.getDay()]} ${hhmm(now)}。`,
   ];
@@ -103,6 +104,13 @@ function situation(input: PromptInput): string {
   }
 
   lines.push(...relationshipSegment(input));
+  lines.push(
+    `当前说话人是${trigger.name}，当前原话是“${currentText}”。`,
+    `当前原话里的“我”指${trigger.name}，“你”才指${input.selfName}；历史和其他人的消息只属于各自说话人。`,
+  );
+  if (/^@[^\s]+\s*$/.test(currentText.trim())) lines.push('纯 @ 只是呼叫，不携带熬夜、睡眠或任何行为事实。');
+  if (trigger.atOthers && !trigger.atMe) lines.push('这条消息 @ 的是别人，不是在叫你；@ 后面的名字不是你，别把被 @ 的人的经历当成自己的。');
+  if (trigger.correction) lines.push(`本人刚刚纠正：“${trigger.correction}”。撤回此前的错误归因，别继续追问或复述那件事。`);
 
   if (isNight) {
     lines.push('现在是深夜，你有点困，回复会更短、更敷衍，可能懒得打字。');
@@ -210,7 +218,9 @@ export function buildMessages(input: PromptInput): LlmMessage[] {
   const { persona, chat, history, selfName, trigger } = input;
 
   // 长期记忆：段内为空就不输出段标题（renderMemory 负责这件事）
-  const memoryBlock = input.memory ? renderMemory(input.memory).join('\n') : '';
+  const memoryBlock = input.memory && input.memory.chars > 0
+    ? `${renderMemory(input.memory).join('\n')}\n（这些只是背景资料；旧事实不等于现在的状态，和当前问题无关就别提。）`
+    : '';
 
   // 关系：只写"熟的人"，陌生人不出现在这里
   const rels = (chat.relations ?? []).filter((r) => r.alias || r.note);
@@ -279,8 +289,8 @@ export function buildMessages(input: PromptInput): LlmMessage[] {
     ? `（没人跟你说话，是你自己想开口。直接输出你要说的那一句。）`
     : chat.kind === 'group'
       ? trigger.structuredText
-        ? `${trigger.structuredText}\n\n（轮到你。群里好几个人在说话，看清是谁说的再回，被@或回复你的那条优先接。不想说话就只输出 [SKIP]）`
-        : `${trigger.name}：${trigger.text}\n\n（轮到你。不想说话就只输出 [SKIP]）`
+        ? `${trigger.structuredText}\n\n（轮到你。当前说话人是${trigger.name}，只接当前说话人的消息；他 @ 的别人不是你，他提到的别人也不是你。他的“我”不是你。其他说话人的经历和图片别安到他身上。纯@不含行为事实，本人否认后别再坚持。不想说话就只输出 [SKIP]）`
+        : `${trigger.name}：${trigger.text}\n\n（轮到你。当前消息里的“我”指${trigger.name}，“你”才指${input.selfName}${trigger.atOthers ? '；这条 @ 的别人不是你' : ''}。纯@不含行为事实，本人否认后别再坚持。不想说话就只输出 [SKIP]）`
       : `${trigger.name}：${trigger.text}\n\n（轮到你回复，直接输出你说的话）`;
 
   const userText = `${body ? `${body}\n` : ''}${tail}`;

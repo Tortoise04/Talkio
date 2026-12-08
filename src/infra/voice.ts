@@ -75,10 +75,13 @@ const REQUEST_WORDS = [
   '说给我听', '念给我听', '说话给我听', '说句给我听',
   '听你声音', '听听声音', '想听你声', '想听你说', '念一下', '念给我',
   '录个音', '发个录音', '来点声音', '用语音',
+  // 群里点的更口语的说法（m01095）："我要听语音的…""用语音说…""唱一句"
+  '听语音', '要听语音', '语音讲', '语音念', '语音唱',
+  '唱一首', '唱首歌', '唱一段', '唱给我听', '唱句',
 ];
 
 /** 别把「别发语音」「不用语音了」当成下令 */
-const REQUEST_NEGATIVE = /(不要|不用|别|甭|不想听|别在|不许)[^，。！？,.!?]{0,6}(语音|声音|念|说给我听)/;
+const REQUEST_NEGATIVE = /(不要|不用|别|甭|不想听|别在|不许)[^，。！？,.!?]{0,6}(语音|声音|念|说给我听|唱)/;
 
 export function isVoiceRequest(text: string): boolean {
   const t = (text ?? '').replace(/\s+/g, '');
@@ -174,6 +177,12 @@ export function voiceGate(cfg: Config, input: GateInput): VoiceDecision {
   const requested = input.requested ?? isVoiceRequest(input.incoming);
   if (v.onRequest && requested && input.isOwner !== false) {
     return { allow: true, situation: 'request', why: '你让它发语音', must: true };
+  }
+
+  // 群聊只认「点名要语音」（m01095 选了 A）：不按深夜/情绪自己开口。
+  // 放在 onRequest 之后，所以主人点名的那条仍然走上面的命令分支。
+  if (input.kind === 'group') {
+    return { allow: false, situation: null, why: '群里只在你点名要语音时出声' };
   }
 
   const now = input.now ?? new Date();

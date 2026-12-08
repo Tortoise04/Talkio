@@ -9,7 +9,7 @@
 
 import type { ChannelId, Incoming } from '../../core/types.ts';
 import type { MessageEvent } from './types.ts';
-import { hasAtMe, imageSources, replyToId, toPlainText } from './types.ts';
+import { atTargets, hasAtMe, imageSources, replyToId, toPlainText } from './types.ts';
 
 export type InboundDeps = {
   channel: ChannelId;
@@ -21,6 +21,10 @@ export type InboundDeps = {
   isOwnSent: (key: string, id: number) => boolean;
   /** 群号 → 群名。适配器缓存着，没缓存到就返回 undefined（宁可不改名，也不要拿说话人的昵称顶上去） */
   groupName?: (groupId: number) => string | undefined;
+  /** 群号 + QQ → 群名片/昵称。适配器缓存着，未命中返回 undefined（先显示 @QQ，下一轮补齐） */
+  memberName?: (groupId: number, qq: string) => string | undefined;
+  /** 未命中时让适配器后台补拉一次，补上后下一条消息就能显示名字 */
+  fetchMemberName?: (groupId: number, qq: string) => void;
 };
 
 /** 翻译一条消息。返回 null 表示这条不归我们管（自己的消息、非私聊/群聊、空消息）。 */
@@ -30,17 +34,23 @@ export function toIncoming(ev: MessageEvent, deps: InboundDeps): Incoming | null
   if (Number(ev.user_id) === selfId) return null;
   if (ev.message_type !== 'private' && ev.message_type !== 'group') return null;
 
-  const text = toPlainText(ev);
+  const kind = ev.message_type;
+  const id = String(kind === 'group' ? ev.group_id : ev.user_id);
+  const key = `${kind === 'group' ? 'g' : 'p'}:${id}`;
+  const groupId = kind === 'group' ? Number(ev.group_id) : 0;
+
+  const text = toPlainText(ev, groupId ? (qq) => deps.memberName?.(groupId, qq) : undefined);
   const images = imageSources(ev);
   const hasImage = Array.isArray(ev.message) && ev.message.some((s) => s.type === 'image');
   if (!text && !hasImage) return null;
 
-  const kind = ev.message_type;
-  const id = String(kind === 'group' ? ev.group_id : ev.user_id);
-  const key = `${kind === 'group' ? 'g' : 'p'}:${id}`;
   const senderName = (ev.sender.card || ev.sender.nickname || String(ev.user_id)).trim();
 
   const atMe = hasAtMe(ev, selfId);
+  const atOthers = groupId > 0 && atTargets(ev, selfId).length > 0;
+  if (atOthers && groupId > 0 && deps.fetchMemberName) {
+    for (const qq of atTargets(ev, selfId)) deps.fetchMemberName(groupId, qq);
+  }
   const replyId = replyToId(ev);
   const answeredMe = replyId ? deps.isOwnSent(key, Number(replyId)) : false;
   const myNames = deps.selfNames().map((n) => n.trim()).filter(Boolean);
@@ -60,6 +70,7 @@ export function toIncoming(ev: MessageEvent, deps: InboundDeps): Incoming | null
     chatName: kind === 'group' ? deps.groupName?.(Number(ev.group_id)) : undefined,
     text: displayText,
     atMe,
+    atOthers,
     mentionedName,
     answeredMe,
     ts: Date.now(),

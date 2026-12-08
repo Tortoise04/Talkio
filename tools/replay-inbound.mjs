@@ -57,6 +57,7 @@ const deps = {
   selfId: () => SELF_ID,
   selfNames: () => SELF_NAMES,
   isOwnSent: (key, id) => (OWN_SENT[key] ?? []).includes(id),
+  memberName: (groupId, qq) => (groupId === 20001 && qq === '99999' ? '张三' : undefined),
 };
 
 // ── 第 1 层：翻译 ──
@@ -86,6 +87,7 @@ for (const c of CASES) {
     text: pass.text,
     name: pass.name,
     atMe: pass.atMe,
+    atOthers: pass.atOthers,
     mentionedName: pass.mentionedName,
     answeredMe: pass.answeredMe,
     images: pass.images.length,
@@ -105,6 +107,13 @@ for (const c of CASES) {
 }
 
 // ── 第 2 层：判定（同一批 Incoming，新 Gate vs 旧 Gate）──
+// m00846 是有意变更：@ 了别人（且没 @ 我/回我/叫我名字）的消息，新闸门直接不回。
+// 这类消息不参与对拍 —— 旧闸门没有这条判断，强行对拍还会让两边 rng 消耗错位，
+// 把后面本来一致的消息也带歪。它们单独在第 2.5 层断言。
+const atOthersOnly = incoming.filter(
+  (ev) => ev.atOthers && !ev.atMe && !ev.answeredMe && !ev.mentionedName,
+);
+const compareIncoming = incoming.filter((ev) => !atOthersOnly.includes(ev));
 let compared = 0;
 let diff = 0;
 for (const seed of [1, 7, 33]) {
@@ -116,7 +125,7 @@ for (const seed of [1, 7, 33]) {
   const gateOld = new GateLegacy();
   const chat = { key: 'g:20001', kind: 'group', id: '20001', lastSpoke: 0 };
 
-  for (const ev of incoming) {
+  for (const ev of compareIncoming) {
     const decisionNew = gateNew.decide({ cfg, chat, msg: ev, isNight: false, selfName: '阿七' });
     const decisionOld = gateOld.decide({ cfg, chat, msg: ev, isNight: false, selfName: '阿七' });
     compared++;
@@ -142,11 +151,30 @@ for (const seed of [1, 7, 33]) {
   }
 }
 
+// ── 第 2.5 层：m00846 的新闸门行为：@ 别人时直接不回 ──
+let guardBad = 0;
+for (const ev of atOthersOnly) {
+  const gate = new GateNew(() => 0.99); // 拉到 0.99：不进随机分支，专门验这条早退
+  const decision = gate.decide({
+    cfg,
+    chat: { key: ev.key, kind: 'group', id: ev.chatId, lastSpoke: 0 },
+    msg: ev,
+    isNight: false,
+    selfName: '阿七',
+  });
+  if (decision.reply || decision.reason !== '群里在@别人') {
+    guardBad++;
+    console.error(`✗ @别人应不回：${ev.text} 实际 ${JSON.stringify(decision)}`);
+  }
+}
+
 Date.now = realNow;
 Math.random = realRandom;
 
 console.log('');
 console.log(`翻译：${CASES.length} 个用例，${translated} 条通过翻译，${bad} 处不符`);
-console.log(`判定：${compared} 次比对（${incoming.length} 条 × 3 个种子），${diff} 处不一致`);
-console.log(bad === 0 && diff === 0 ? '结论：全等 ✓' : '结论：有不一致 ✗');
-process.exit(bad === 0 && diff === 0 ? 0 : 1);
+console.log(`判定：${compared} 次比对（${compareIncoming.length} 条 × 3 个种子），${diff} 处不一致`);
+console.log(`有意变更：${atOthersOnly.length} 条 @别人消息单独断言「不回」，${guardBad} 处不符`);
+const failed = bad + diff + guardBad;
+console.log(failed === 0 ? '结论：全等 ✓' : '结论：有不一致 ✗');
+process.exit(failed === 0 ? 0 : 1);
